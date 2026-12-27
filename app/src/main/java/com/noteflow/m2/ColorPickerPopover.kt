@@ -2,6 +2,7 @@ package com.noteflow.m2
 
 import android.graphics.Color as AndroidColor
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,10 +37,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +47,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -66,9 +65,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke as ComposeStroke
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlin.math.PI
 import kotlin.math.roundToInt
@@ -77,7 +79,7 @@ import kotlin.math.sin
 private val GRID_SWATCHES: List<Int> = listOf(
     0xFFFFFFFF.toInt(), 0xFFD1D5DB.toInt(), 0xFF9CA3AF.toInt(), 0xFF6B7280.toInt(), 0xFF374151.toInt(), 0xFF000000.toInt(),
     0xFF39FF14.toInt(), 0xFF00E5FF.toInt(), 0xFFFFEA00.toInt(), 0xFFFF9100.toInt(), 0xFFFF1744.toInt(), 0xFFD500F9.toInt(),
-    0xFF1E88E5.toInt(), 0xFF1A237E.toInt(), 0xFF00897B.toInt(), 0xFF43A047.toInt(), 0xFFF4511E.toInt(), 0xFFE91E63.toInt(),
+    0xFF0A84FF.toInt(), 0xFF1A237E.toInt(), 0xFF00897B.toInt(), 0xFF30D158.toInt(), 0xFFFF9F0A.toInt(), 0xFFFF375F.toInt(),
     0xFFB9F6CA.toInt(), 0xFF80D8FF.toInt(), 0xFFFFFF8D.toInt(), 0xFFFFD180.toInt(), 0xFFFF8A80.toInt(), 0xFFEA80FC.toInt(),
 )
 
@@ -88,6 +90,7 @@ fun SharedGridSpectrumColorPicker(
     modifier: Modifier = Modifier,
 ) {
     var pickerTab by remember { mutableIntStateOf(0) }
+    val view = LocalView.current
 
     val initialHsv = remember(selectedColorArgb) {
         FloatArray(3).also { AndroidColor.colorToHSV(selectedColorArgb, it) }
@@ -110,13 +113,19 @@ fun SharedGridSpectrumColorPicker(
             )
             FilterChip(
                 selected = pickerTab == 0,
-                onClick = { pickerTab = 0 },
+                onClick = {
+                    performIosTick(view)
+                    pickerTab = 0
+                },
                 leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null, modifier = Modifier.size(15.dp)) },
                 label = { Text("Grid") },
             )
             FilterChip(
                 selected = pickerTab == 1,
-                onClick = { pickerTab = 1 },
+                onClick = {
+                    performIosTick(view)
+                    pickerTab = 1
+                },
                 leadingIcon = { Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(15.dp)) },
                 label = { Text("Spectrum") },
             )
@@ -140,11 +149,14 @@ fun SharedGridSpectrumColorPicker(
                                     .clip(CircleShape)
                                     .background(Color(argb))
                                     .border(
-                                        width = if (isSelected) 3.dp else 1.dp,
+                                        width = if (isSelected) 2.5.dp else 0.75.dp,
                                         color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.45f),
                                         shape = CircleShape,
                                     )
-                                    .clickable { onColorSelected(argb) },
+                                    .clickable {
+                                        performIosTick(view)
+                                        onColorSelected(argb)
+                                    },
                             ) {
                                 if (isSelected) {
                                     val luma = 0.299f * AndroidColor.red(argb) +
@@ -176,7 +188,7 @@ fun SharedGridSpectrumColorPicker(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(130.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(SquircleShape(14.dp))
                     .pointerInput(hue) {
                         detectTapGestures { offset ->
                             val s = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
@@ -256,14 +268,14 @@ fun RecolorSelectionDialog(
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Card(
-            shape = RoundedCornerShape(22.dp),
+            shape = SquircleShape(24.dp),
             modifier = Modifier.width(340.dp),
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Recolor Selection", style = MaterialTheme.typography.titleMedium)
+                Text("Recolor Selection", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 SharedGridSpectrumColorPicker(
                     selectedColorArgb = initialColorArgb,
                     onColorSelected = { argb ->
@@ -292,7 +304,7 @@ fun SelectionThicknessDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = SquircleShape(24.dp),
             tonalElevation = 10.dp,
             modifier = Modifier.width(340.dp),
         ) {
@@ -300,13 +312,13 @@ fun SelectionThicknessDialog(
                 modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Selection Thickness", style = MaterialTheme.typography.titleMedium)
+                Text("Selection Thickness", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(SquircleShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -354,20 +366,22 @@ fun ToolSettingsPopoverOverlay(
     penSettings: PenSettings,
     highlighterSettings: HighlighterSettings,
     laserSettings: LaserSettings,
+    darkMode: Boolean = true,
     onPenSettingsChange: (PenSettings) -> Unit,
     onHighlighterSettingsChange: (HighlighterSettings) -> Unit,
     onLaserSettingsChange: (LaserSettings) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val view = LocalView.current
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.94f, animationSpec = tween(160)),
-        exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.95f, animationSpec = tween(120)),
+        enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.94f, animationSpec = spring(dampingRatio = 0.85f)),
+        exit = fadeOut(tween(110)) + scaleOut(targetScale = 0.95f, animationSpec = tween(110)),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.25f))
+                .background(Color.Black.copy(alpha = if (darkMode) 0.28f else 0.14f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -375,89 +389,145 @@ fun ToolSettingsPopoverOverlay(
                 ),
             contentAlignment = Alignment.TopCenter,
         ) {
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 12.dp),
+            Box(
                 modifier = Modifier
-                    .padding(top = 68.dp, start = 16.dp, end = 16.dp, bottom = 24.dp)
-                    .width(340.dp)
+                    .padding(top = 74.dp, start = 16.dp, end = 16.dp, bottom = 24.dp)
+                    .width(356.dp)
+                    .iosFrostedPill(darkMode = darkMode, cornerRadius = 24.dp, shadowElevation = 18.dp)
                     .clickable(enabled = false) {},
             ) {
                 Column(
                     modifier = Modifier
                         .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
+                        .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     when (activeTool) {
                         ActiveTool.PEN -> {
+                            // Live Stroke Preview (uses real Notewise CalligraphyNibRenderer when Calligraphy is active!)
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color(0xFF0D0D0D),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                                shape = SquircleShape(14.dp),
+                                color = if (darkMode) Color(0xFF0A0A0C) else Color(0xFFF5F5F7),
+                                border = BorderStroke(0.5.dp, IosColors.hairline(darkMode)),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(54.dp),
+                                    .height(60.dp),
                             ) {
                                 Canvas(modifier = Modifier.fillMaxSize()) {
-                                    val path = Path()
-                                    val steps = 48
-                                    for (i in 0..steps) {
-                                        val t = i / steps.toFloat()
-                                        val x = 24f + t * (size.width - 48f)
-                                        val y = size.height / 2f + sin(t * 2f * PI.toFloat()) * (size.height * 0.26f)
-                                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                                    val steps = 56
+                                    if (penSettings.brushKind == PenBrushKind.CALLIGRAPHY && penSettings.lineStyle == LineStyle.SOLID) {
+                                        val previewPts = ArrayList<LiveCalPoint>(steps + 1)
+                                        for (i in 0..steps) {
+                                            val t = i / steps.toFloat()
+                                            val x = 28f + t * (size.width - 56f)
+                                            val y = size.height / 2f + sin(t * 2f * PI.toFloat()) * (size.height * 0.28f)
+                                            val simulatedPressure = MotoPenProConfig.calibrateCalligraphyPressure(
+                                                rawPressure = (0.35f + 0.55f * sin(t * PI.toFloat())).coerceIn(0.15f, 0.95f),
+                                                sensitivity = penSettings.pressureSensitivity,
+                                            )
+                                            previewPts.add(
+                                                LiveCalPoint(
+                                                    x = x,
+                                                    y = y,
+                                                    pressure = simulatedPressure,
+                                                    elapsedMs = i * 8L,
+                                                ),
+                                            )
+                                        }
+                                        val adaptedColor = SmartColorInverter.adaptInkColorForTheme(penSettings.colorArgb, darkMode)
+                                        CalligraphyNibRenderer.drawLivePoints(
+                                            canvas = drawContext.canvas.nativeCanvas,
+                                            points = previewPts,
+                                            argbColor = adaptedColor,
+                                            brushSize = (penSettings.thickness * 1.45f).coerceIn(2f, 44f),
+                                            nibAngleDeg = penSettings.nibAngleDeg,
+                                            tipFlatness = penSettings.tipFlatness,
+                                            tipSharpness = penSettings.tipSharpness,
+                                        )
+                                    } else {
+                                        val path = Path()
+                                        for (i in 0..steps) {
+                                            val t = i / steps.toFloat()
+                                            val x = 28f + t * (size.width - 56f)
+                                            val y = size.height / 2f + sin(t * 2f * PI.toFloat()) * (size.height * 0.26f)
+                                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                                        }
+                                        val adaptedColor = SmartColorInverter.adaptInkColorForTheme(penSettings.colorArgb, darkMode)
+                                        drawPath(
+                                            path = path,
+                                            color = Color(adaptedColor),
+                                            style = ComposeStroke(
+                                                width = penSettings.thickness.coerceIn(2f, 26f),
+                                                cap = StrokeCap.Round,
+                                                pathEffect = if (penSettings.lineStyle == LineStyle.DASHED) {
+                                                    PathEffect.dashPathEffect(floatArrayOf(18f, 12f), 0f)
+                                                } else {
+                                                    null
+                                                },
+                                            ),
+                                        )
                                     }
-                                    drawPath(
-                                        path = path,
-                                        color = Color(penSettings.colorArgb),
-                                        style = ComposeStroke(
-                                            width = penSettings.thickness.coerceIn(2f, 26f),
-                                            cap = StrokeCap.Round,
-                                            pathEffect = if (penSettings.lineStyle == LineStyle.DASHED) {
-                                                PathEffect.dashPathEffect(floatArrayOf(18f, 12f), 0f)
-                                            } else {
-                                                null
-                                            },
-                                        ),
-                                    )
                                 }
                             }
 
+                            // iOS Segmented Control: Natural | Ball | Calligraphy (remembers each pen's own settings!)
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(SquircleShape(14.dp))
+                                    .background(IosColors.nested(darkMode))
+                                    .padding(4.dp),
                             ) {
                                 PenBrushKind.entries.forEach { kind ->
-                                    FilterChip(
-                                        selected = penSettings.brushKind == kind,
-                                        onClick = { onPenSettingsChange(penSettings.copy(brushKind = kind)) },
-                                        label = { Text(kind.label) },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text("Line type", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                                LineStyle.entries.forEach { style ->
-                                    FilterChip(
-                                        selected = penSettings.lineStyle == style,
-                                        onClick = { onPenSettingsChange(penSettings.copy(lineStyle = style)) },
-                                        label = { Text(style.label) },
-                                    )
+                                    val isSel = penSettings.brushKind == kind
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(SquircleShape(10.dp))
+                                            .background(
+                                                if (isSel) IosColors.elevated(darkMode) else Color.Transparent,
+                                            )
+                                            .clickable {
+                                                performIosTick(view)
+                                                onPenSettingsChange(penSettings.switchBrushKind(kind))
+                                            }
+                                            .padding(vertical = 8.dp),
+                                    ) {
+                                        Text(
+                                            text = kind.label,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (isSel) IosColors.labelPrimary(darkMode) else IosColors.labelSecondary(darkMode),
+                                        )
+                                    }
                                 }
                             }
 
                             Text(
                                 text = penSettings.brushKind.subtitle,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = IosColors.labelSecondary(darkMode),
                             )
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Line style", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                                LineStyle.entries.forEach { style ->
+                                    FilterChip(
+                                        selected = penSettings.lineStyle == style,
+                                        onClick = {
+                                            performIosTick(view)
+                                            onPenSettingsChange(penSettings.copy(lineStyle = style))
+                                        },
+                                        label = { Text(style.label) },
+                                    )
+                                }
+                            }
 
                             ThicknessControlRow(
                                 label = "Thickness",
@@ -472,11 +542,11 @@ fun ToolSettingsPopoverOverlay(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        Text("Pressure sensitivity", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                                        Text("Pressure contrast", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                                         Text(
                                             text = "${(penSettings.pressureSensitivity * 100f).toInt()}%",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            color = IosColors.labelSecondary(darkMode),
                                         )
                                     }
                                     Slider(
@@ -496,8 +566,8 @@ fun ToolSettingsPopoverOverlay(
                                         Text("Tip flatness", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                                         Text(
                                             text = "${(penSettings.tipFlatness * 100f).toInt()}%",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            color = IosColors.labelSecondary(darkMode),
                                         )
                                     }
                                     Slider(
@@ -514,8 +584,8 @@ fun ToolSettingsPopoverOverlay(
                                         Text("Nib angle", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                                         Text(
                                             text = "${penSettings.nibAngleDeg.toInt()}°",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            color = IosColors.labelSecondary(darkMode),
                                         )
                                     }
                                     Slider(
@@ -534,8 +604,8 @@ fun ToolSettingsPopoverOverlay(
                                     Text("Stabilization (One Euro)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                                     Text(
                                         text = if (penSettings.stabilization == 0) "0% (Raw 144Hz)" else "${penSettings.stabilization}%",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                        color = IosColors.labelSecondary(darkMode),
                                     )
                                 }
                                 Slider(
@@ -545,7 +615,7 @@ fun ToolSettingsPopoverOverlay(
                                 )
                             }
 
-                            HorizontalDivider()
+                            IosHorizontalHairline(darkMode = darkMode, modifier = Modifier.fillMaxWidth())
 
                             CompactSwitchRow(
                                 title = "Hold to draw shape",
@@ -563,7 +633,7 @@ fun ToolSettingsPopoverOverlay(
                                 onCheckedChange = { onPenSettingsChange(penSettings.copy(circleToLasso = it)) },
                             )
 
-                            HorizontalDivider()
+                            IosHorizontalHairline(darkMode = darkMode, modifier = Modifier.fillMaxWidth())
 
                             SharedGridSpectrumColorPicker(
                                 selectedColorArgb = penSettings.colorArgb,
@@ -572,14 +642,14 @@ fun ToolSettingsPopoverOverlay(
                         }
 
                         ActiveTool.HIGHLIGHTER -> {
-                            Text("Highlighter Settings", style = MaterialTheme.typography.titleMedium)
+                            Text("Highlighter", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color(0xFF0D0D0D),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                                shape = SquircleShape(14.dp),
+                                color = if (darkMode) Color(0xFF0A0A0C) else Color(0xFFF5F5F7),
+                                border = BorderStroke(0.5.dp, IosColors.hairline(darkMode)),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(44.dp),
+                                    .height(46.dp),
                             ) {
                                 Canvas(modifier = Modifier.fillMaxSize()) {
                                     drawLine(
@@ -597,7 +667,7 @@ fun ToolSettingsPopoverOverlay(
                                 range = 10f..56f,
                                 onValueChange = { onHighlighterSettingsChange(highlighterSettings.copy(thickness = it)) },
                             )
-                            HorizontalDivider()
+                            IosHorizontalHairline(darkMode = darkMode, modifier = Modifier.fillMaxWidth())
                             SharedGridSpectrumColorPicker(
                                 selectedColorArgb = highlighterSettings.colorArgb,
                                 onColorSelected = { onHighlighterSettingsChange(highlighterSettings.copy(colorArgb = it)) },
@@ -605,14 +675,13 @@ fun ToolSettingsPopoverOverlay(
                         }
 
                         ActiveTool.LASER -> {
-                            Text("Smooth Fading Laser", style = MaterialTheme.typography.titleMedium)
+                            Text("Smooth Fading Laser", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             ThicknessControlRow(
                                 label = "Beam size",
                                 value = laserSettings.thickness,
                                 range = 4f..24f,
                                 onValueChange = { onLaserSettingsChange(laserSettings.copy(thickness = it)) },
                             )
-                            // Configurable 0s to 10s vanish delay
                             Column {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -621,9 +690,9 @@ fun ToolSettingsPopoverOverlay(
                                     Text("Vanish delay", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                                     val secs = (laserSettings.fadeDelaySeconds * 2f).roundToInt() / 2f
                                     Text(
-                                        text = if (secs == 0f) "0s (instant fade)" else "${secs}s",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        text = if (secs == 0f) "0s (instant)" else "${secs}s",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                        color = IosColors.labelSecondary(darkMode),
                                     )
                                 }
                                 Slider(
@@ -636,7 +705,7 @@ fun ToolSettingsPopoverOverlay(
                                     steps = 19,
                                 )
                             }
-                            HorizontalDivider()
+                            IosHorizontalHairline(darkMode = darkMode, modifier = Modifier.fillMaxWidth())
                             SharedGridSpectrumColorPicker(
                                 selectedColorArgb = laserSettings.colorArgb,
                                 onColorSelected = { onLaserSettingsChange(laserSettings.copy(colorArgb = it)) },
@@ -674,7 +743,7 @@ private fun ThicknessControlRow(
             }
             Text(
                 text = "${value.toInt()} px",
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
             IconButton(

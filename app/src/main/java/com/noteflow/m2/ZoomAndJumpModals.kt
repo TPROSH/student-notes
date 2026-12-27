@@ -74,6 +74,7 @@ fun BottomStatusPill(
     onZoomPillClick: () -> Unit,
     onToggleFrameLock: () -> Unit,
     onPageNumberClick: () -> Unit,
+    darkMode: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -88,11 +89,8 @@ fun BottomStatusPill(
         label = "lockScale",
     )
 
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        tonalElevation = 6.dp,
-        shadowElevation = 4.dp,
-        modifier = modifier,
+    Box(
+        modifier = modifier.iosFrostedPill(darkMode = darkMode, cornerRadius = 22.dp, shadowElevation = 10.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -106,7 +104,7 @@ fun BottomStatusPill(
             ) {
                 Text(
                     text = "$zoomPercent%",
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                 )
             }

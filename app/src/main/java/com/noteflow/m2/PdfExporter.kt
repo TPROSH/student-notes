@@ -129,7 +129,12 @@ object PdfExporter {
                     )
                 }
 
-                // 4b. Finalized Jetpack Ink strokes + Chiseled Calligraphy Nib strokes on top
+                // 4b. Vector shapes (above highlighters, below pen ink so dots/curves sit on top of axes & boxes)
+                overlays.shapes.forEach { shape ->
+                    drawCanvasShape(canvas, shape)
+                }
+
+                // 5. Finalized Jetpack Ink strokes + Goodnotes Calligraphy Nib strokes on top
                 inkStrokes.forEach { stroke ->
                     canvas.save()
                     if (CalligraphyNibRenderer.isCalligraphyStroke(stroke)) {
@@ -142,11 +147,6 @@ object PdfExporter {
                         )
                     }
                     canvas.restore()
-                }
-
-                // 5. Vector shapes
-                overlays.shapes.forEach { shape ->
-                    drawCanvasShape(canvas, shape)
                 }
 
                 // 6. Floating foreground images

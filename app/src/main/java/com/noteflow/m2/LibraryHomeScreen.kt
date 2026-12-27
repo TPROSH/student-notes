@@ -83,6 +83,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.launch
@@ -270,11 +274,11 @@ fun LibraryHomeScreen(
     }
 
     val scheme = darkColorScheme(
-        background = Color(0xFF0B0F17),
-        surface = Color(0xFF131926),
-        surfaceVariant = Color(0xFF1E2738),
-        primary = Color(0xFF39FF14),
-        onPrimary = Color.Black,
+        background = IosColors.DarkBase,
+        surface = IosColors.DarkElevated,
+        surfaceVariant = IosColors.DarkNested,
+        primary = IosColors.AccentBlueDark,
+        onPrimary = Color.White,
     )
 
     MaterialTheme(colorScheme = scheme) {
@@ -315,14 +319,15 @@ fun LibraryHomeScreen(
                             Column(modifier = Modifier.padding(end = 12.dp)) {
                                 Text(
                                     text = "Student Notes",
-                                    style = MaterialTheme.typography.titleLarge,
+                                    fontSize = 26.sp,
+                                    letterSpacing = (-0.02).em,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = IosColors.DarkLabelPrimary,
                                 )
                                 Text(
                                     text = syncStatusText,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF94A3B8),
+                                    color = IosColors.DarkLabelSecondary,
                                 )
                             }
 
@@ -831,13 +836,19 @@ private fun FolderGridCard(
     var menuExpanded by remember { mutableStateOf(false) }
     val tint = Color(folder.colorArgb)
 
+    val interactionSource = remember { MutableInteractionSource() }
+    val view = LocalView.current
     Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = tint.copy(alpha = 0.16f)),
-        border = BorderStroke(1.5.dp, tint.copy(alpha = 0.65f)),
+        shape = SquircleShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = IosColors.DarkElevated),
+        border = BorderStroke(0.5.dp, tint.copy(alpha = 0.45f)),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .iosPressScale(interactionSource, pressedScale = 0.97f)
+            .clickable(interactionSource = interactionSource, indication = null) {
+                performIosTick(view)
+                onClick()
+            },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -923,13 +934,22 @@ private fun NotebookGridCard(
     var menuExpanded by remember { mutableStateOf(false) }
     val isSynced = entry.lastSyncedAtMs >= entry.updatedAtMs && entry.lastSyncedAtMs > 0L
 
+    val interactionSource = remember { MutableInteractionSource() }
+    val view = LocalView.current
     Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF151C2B)),
-        border = BorderStroke(1.dp, if (entry.isPdfNotebook) Color(0xFF00E5FF).copy(alpha = 0.45f) else Color(0xFF2D3A52)),
+        shape = SquircleShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = IosColors.DarkElevated),
+        border = BorderStroke(
+            0.5.dp,
+            if (entry.isPdfNotebook) IosColors.AccentBlueDark.copy(alpha = 0.40f) else IosColors.DarkHairline,
+        ),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpen),
+            .iosPressScale(interactionSource, pressedScale = 0.97f)
+            .clickable(interactionSource = interactionSource, indication = null) {
+                performIosTick(view)
+                onOpen()
+            },
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -5,11 +5,8 @@ import android.graphics.Matrix as AndroidMatrix
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
-import androidx.input.motionprediction.MotionEventPredictor
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.ExperimentalComposeUiApi
-import android.view.MotionEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
@@ -20,6 +17,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -115,6 +113,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -142,7 +141,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.graphics.withSave
 import androidx.ink.authoring.compose.InProgressStrokes
@@ -252,7 +253,6 @@ fun M2NotebookScreen(
     val liveCalligraphyPredicted = remember { ArrayList<LiveCalPoint>(16) }
     var liveCalligraphyVersion by remember { mutableIntStateOf(0) }
     val hostView = LocalView.current
-    val motionPredictor = remember(hostView) { MotionEventPredictor.newInstance(hostView) }
 
     // M5 Offline Knowledge Graph state
     var showKnowledgeGraph by remember { mutableStateOf(false) }
@@ -1050,55 +1050,84 @@ fun M2NotebookScreen(
 
     val colorScheme = if (manifest.darkMode) {
         darkColorScheme(
-            background = Color(0xFF000000),
-            surface = Color(0xFF141416),
-            surfaceVariant = Color(0xFF222226),
-            primary = Color(0xFF39FF14),
-            onPrimary = Color.Black,
+            background = IosColors.DarkBase,
+            surface = IosColors.DarkElevated,
+            surfaceVariant = IosColors.DarkNested,
+            primary = IosColors.AccentBlueDark,
+            onPrimary = Color.White,
         )
     } else {
-        lightColorScheme()
+        lightColorScheme(
+            background = IosColors.LightBase,
+            surface = IosColors.LightElevated,
+            surfaceVariant = IosColors.LightNested,
+            primary = IosColors.AccentBlueLight,
+            onPrimary = Color.White,
+        )
     }
 
     MaterialTheme(colorScheme = colorScheme) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(if (manifest.darkMode) Color.Black else Color(0xFFECEFF1)),
+                .background(IosColors.desk(manifest.darkMode)),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding(),
             ) {
-                // PERMANENTLY PINNED TOP TOOLBAR (zIndex 10f)
-                Surface(
-                    tonalElevation = 4.dp,
-                    shadowElevation = 6.dp,
-                    color = MaterialTheme.colorScheme.surface,
+                // FLOATING iOS / GOODNOTES 6 FROSTED GLASS TOOL DOCK (zIndex 10f)
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                         .zIndex(10f),
+                    contentAlignment = Alignment.Center,
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .iosFrostedPill(darkMode = manifest.darkMode, cornerRadius = 22.dp, shadowElevation = 12.dp),
+                    ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
                     ) {
-                        IconButton(onClick = onBackToLibrary) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Library")
+                        IconButton(
+                            onClick = {
+                                performIosTick(hostView)
+                                onBackToLibrary()
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Library", modifier = Modifier.size(20.dp))
                         }
-                        IconButton(onClick = { showPageManager = true }) {
-                            Icon(Icons.Default.GridView, contentDescription = "Page Manager")
+                        IconButton(
+                            onClick = {
+                                performIosTick(hostView)
+                                showPageManager = true
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(Icons.Default.GridView, contentDescription = "Page Manager", modifier = Modifier.size(20.dp))
                         }
 
-                        // 1. Pen
-                        FilterChip(
+                        IosVerticalHairline(darkMode = manifest.darkMode)
+
+                        // Rising Illustrated Nib Dock (GoodNotes / PencilKit physics)
+                        IosToolDockItem(
+                            tool = ActiveTool.PEN,
                             selected = activeTool == ActiveTool.PEN,
+                            darkMode = manifest.darkMode,
+                            penKind = penSettings.brushKind,
+                            accentColor = Color(SmartColorInverter.adaptInkColorForTheme(penSettings.colorArgb, manifest.darkMode)),
                             onClick = {
+                                performIosTick(hostView)
                                 if (activeTool == ActiveTool.PEN) showToolPopover = !showToolPopover
                                 else {
                                     activeTool = ActiveTool.PEN
@@ -1106,22 +1135,16 @@ fun M2NotebookScreen(
                                     clearSelection()
                                 }
                             },
-                            leadingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(penSettings.colorArgb))
-                                        .border(1.dp, Color.White.copy(alpha = 0.6f), CircleShape),
-                                )
-                            },
-                            label = { Text("Pen") },
                         )
 
-                        // 2. Highlighter
-                        FilterChip(
+                        IosToolDockItem(
+                            tool = ActiveTool.HIGHLIGHTER,
                             selected = activeTool == ActiveTool.HIGHLIGHTER,
+                            darkMode = manifest.darkMode,
+                            penKind = penSettings.brushKind,
+                            accentColor = Color(highlighterSettings.colorArgb),
                             onClick = {
+                                performIosTick(hostView)
                                 if (activeTool == ActiveTool.HIGHLIGHTER) showToolPopover = !showToolPopover
                                 else {
                                     activeTool = ActiveTool.HIGHLIGHTER
@@ -1129,33 +1152,30 @@ fun M2NotebookScreen(
                                     clearSelection()
                                 }
                             },
-                            leadingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(highlighterSettings.colorArgb)),
-                                )
-                            },
-                            label = { Text("Highlight") },
                         )
 
-                        // 3. Eraser (erases both handwriting AND rigid shapes)
-                        FilterChip(
+                        IosToolDockItem(
+                            tool = ActiveTool.ERASER,
                             selected = activeTool == ActiveTool.ERASER,
+                            darkMode = manifest.darkMode,
+                            penKind = penSettings.brushKind,
+                            accentColor = Color(0xFFFF8A80),
                             onClick = {
+                                performIosTick(hostView)
                                 activeTool = ActiveTool.ERASER
                                 showToolPopover = false
                                 clearSelection()
                             },
-                            leadingIcon = { Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            label = { Text("Eraser") },
                         )
 
-                        // 4. Smooth Laser Pen (with 0s–10s vanish delay)
-                        FilterChip(
+                        IosToolDockItem(
+                            tool = ActiveTool.LASER,
                             selected = activeTool == ActiveTool.LASER,
+                            darkMode = manifest.darkMode,
+                            penKind = penSettings.brushKind,
+                            accentColor = Color(laserSettings.colorArgb),
                             onClick = {
+                                performIosTick(hostView)
                                 if (activeTool == ActiveTool.LASER) showToolPopover = !showToolPopover
                                 else {
                                     activeTool = ActiveTool.LASER
@@ -1163,39 +1183,155 @@ fun M2NotebookScreen(
                                     clearSelection()
                                 }
                             },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.Flare,
-                                    contentDescription = null,
-                                    tint = Color(laserSettings.colorArgb),
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            },
-                            label = { Text("Laser") },
                         )
 
-                        // 5. Free-Selection / Lasso Tool (move, resize, recolor, crop, embed images)
-                        FilterChip(
+                        IosToolDockItem(
+                            tool = ActiveTool.LASSO,
                             selected = activeTool == ActiveTool.LASSO,
+                            darkMode = manifest.darkMode,
+                            penKind = penSettings.brushKind,
+                            accentColor = IosColors.accent(manifest.darkMode),
                             onClick = {
+                                performIosTick(hostView)
                                 activeTool = ActiveTool.LASSO
                                 showToolPopover = false
                             },
-                            leadingIcon = { Icon(Icons.Default.Gesture, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            label = { Text("Select") },
                         )
 
-                        // 6. Links / Hand
-                        FilterChip(
+                        IosToolDockItem(
+                            tool = ActiveTool.HAND_LINK,
                             selected = activeTool == ActiveTool.HAND_LINK,
+                            darkMode = manifest.darkMode,
+                            penKind = penSettings.brushKind,
+                            accentColor = IosColors.accent(manifest.darkMode),
                             onClick = {
+                                performIosTick(hostView)
                                 activeTool = ActiveTool.HAND_LINK
                                 showToolPopover = false
                                 clearSelection()
                             },
-                            leadingIcon = { Icon(Icons.Default.PanTool, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            label = { Text("Links") },
                         )
+
+                        // Notewise Quick Settings Bar (Pen kind chip + 3 quick thickness presets + 5 quick colors)
+                        if (activeTool == ActiveTool.PEN || activeTool == ActiveTool.HIGHLIGHTER) {
+                            IosVerticalHairline(darkMode = manifest.darkMode)
+
+                            if (activeTool == ActiveTool.PEN) {
+                                // Compact 1-tap Pen Kind badge (Natural / Ball / Cal) -> tap opens popover
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .clip(SquircleShape(10.dp))
+                                        .background(IosColors.nested(manifest.darkMode))
+                                        .clickable {
+                                            performIosTick(hostView)
+                                            showToolPopover = !showToolPopover
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                                ) {
+                                    Text(
+                                        text = when (penSettings.brushKind) {
+                                            PenBrushKind.FOUNTAIN -> "Natural"
+                                            PenBrushKind.BALL -> "Ball"
+                                            PenBrushKind.CALLIGRAPHY -> "Calligraphy"
+                                        },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = IosColors.labelPrimary(manifest.darkMode),
+                                    )
+                                }
+
+                                // 3 Quick Thickness Presets (tap to apply, tap active to fine-tune)
+                                val penThicknessPresets = listOf(3.5f to 5.dp, 6.5f to 8.dp, 10.5f to 12.dp)
+                                val adaptedPenInk = Color(SmartColorInverter.adaptInkColorForTheme(penSettings.colorArgb, manifest.darkMode))
+                                penThicknessPresets.forEach { (presetPx, dotDp) ->
+                                    val isSel = abs(penSettings.thickness - presetPx) < 1.3f
+                                    QuickThicknessDot(
+                                        thicknessPx = presetPx,
+                                        dotDiameterDp = dotDp,
+                                        selected = isSel,
+                                        darkMode = manifest.darkMode,
+                                        inkColor = adaptedPenInk,
+                                        onClick = {
+                                            performIosTick(hostView)
+                                            if (isSel) showToolPopover = !showToolPopover
+                                            else penSettings = penSettings.copy(thickness = presetPx)
+                                        },
+                                    )
+                                }
+
+                                // 5 Quick Color Dots (Notewise / GoodNotes style)
+                                val quickPenColors = if (manifest.darkMode) {
+                                    listOf(
+                                        0xFFFFFFFF.toInt(),
+                                        0xFF0A84FF.toInt(),
+                                        0xFF39FF14.toInt(),
+                                        0xFFFF453A.toInt(),
+                                        0xFFFFD60A.toInt(),
+                                    )
+                                } else {
+                                    listOf(
+                                        0xFF1C1C1E.toInt(),
+                                        0xFF007AFF.toInt(),
+                                        0xFF30D158.toInt(),
+                                        0xFFFF3B30.toInt(),
+                                        0xFFFF9F0A.toInt(),
+                                    )
+                                }
+                                quickPenColors.forEach { swatchArgb ->
+                                    val isSel = penSettings.colorArgb == swatchArgb
+                                    QuickColorDot(
+                                        colorArgb = swatchArgb,
+                                        selected = isSel,
+                                        darkMode = manifest.darkMode,
+                                        onClick = {
+                                            performIosTick(hostView)
+                                            if (isSel) showToolPopover = !showToolPopover
+                                            else penSettings = penSettings.copy(colorArgb = swatchArgb)
+                                        },
+                                    )
+                                }
+                            } else {
+                                // Highlighter 3 Quick Width Presets + 4 Pastel/Neon Swatches
+                                val hlPresets = listOf(16f to 6.dp, 24f to 9.dp, 36f to 13.dp)
+                                hlPresets.forEach { (presetPx, dotDp) ->
+                                    val isSel = abs(highlighterSettings.thickness - presetPx) < 3.5f
+                                    QuickThicknessDot(
+                                        thicknessPx = presetPx,
+                                        dotDiameterDp = dotDp,
+                                        selected = isSel,
+                                        darkMode = manifest.darkMode,
+                                        inkColor = Color(highlighterSettings.colorArgb),
+                                        onClick = {
+                                            performIosTick(hostView)
+                                            if (isSel) showToolPopover = !showToolPopover
+                                            else highlighterSettings = highlighterSettings.copy(thickness = presetPx)
+                                        },
+                                    )
+                                }
+                                val quickHlColors = listOf(
+                                    0xFFFFEB3B.toInt(),
+                                    0xFF39FF14.toInt(),
+                                    0xFF00E5FF.toInt(),
+                                    0xFFFF80AB.toInt(),
+                                )
+                                quickHlColors.forEach { swatchArgb ->
+                                    val isSel = highlighterSettings.colorArgb == swatchArgb
+                                    QuickColorDot(
+                                        colorArgb = swatchArgb,
+                                        selected = isSel,
+                                        darkMode = manifest.darkMode,
+                                        onClick = {
+                                            performIosTick(hostView)
+                                            if (isSel) showToolPopover = !showToolPopover
+                                            else highlighterSettings = highlighterSettings.copy(colorArgb = swatchArgb)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        IosVerticalHairline(darkMode = manifest.darkMode)
 
                         // Insert Image Overlay onto page
                         IconButton(onClick = { insertOverlayImageLauncher.launch(arrayOf("image/*")) }) {
@@ -1408,6 +1544,7 @@ fun M2NotebookScreen(
                             }
                         }
                     }
+                    }
                 }
 
                 // CLIPPED MAIN CANVAS AREA
@@ -1419,7 +1556,7 @@ fun M2NotebookScreen(
                         .zIndex(0f)
                         .onGloballyPositioned { coords -> onCanvasTopYChanged(coords.positionInWindow().y) }
                         .onSizeChanged { newSz -> if (canvasSize != IntSize.Zero && (canvasSize.width > canvasSize.height) != (newSz.width > newSz.height)) { panOffset = Offset.Zero }; canvasSize = newSz }
-                        .background(if (manifest.darkMode) Color(0xFF000000) else Color(0xFFCFD8DC))
+                        .background(IosColors.desk(manifest.darkMode))
                         // UNIFIED FINGER GESTURE LAYER (PointerEventPass.Initial):
                         // - Stylus passes untouched to Ink / Eraser / Laser / Lasso
                         // - Double-tap cycles top-bar tools (Pen -> Highlight -> Eraser -> Laser -> Select -> Links)
@@ -1544,6 +1681,9 @@ fun M2NotebookScreen(
                                 translationX = panOffset.x
                                 translationY = panOffset.y
                                 rotationZ = animatedRotation
+                                shadowElevation = if (manifest.darkMode) 0f else 18f
+                                ambientShadowColor = Color.Black.copy(alpha = 0.20f)
+                                spotShadowColor = Color.Black.copy(alpha = 0.24f)
                             },
                     ) {
                         // Layer 0: Page Background (PDF / Image Page / True Black or White Ruled Paper)
@@ -1620,38 +1760,7 @@ fun M2NotebookScreen(
                                     darkMode = manifest.darkMode,
                                 )
                             }
-                            inkStrokes.forEach { stroke ->
-                                nativeCanvas.withSave {
-                                    if (CalligraphyNibRenderer.isCalligraphyStroke(stroke)) {
-                                        CalligraphyNibRenderer.draw(this, stroke)
-                                    } else {
-                                        canvasStrokeRenderer.draw(
-                                            canvas = this,
-                                            stroke = stroke,
-                                            strokeToScreenTransform = identityMatrix,
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Live 144Hz Goodnotes-Style Calligraphy Wet Ink + MotionEventPredictor tip
-                            if (liveCalligraphyVersion >= 0 && liveCalligraphyBuffer.isNotEmpty()) {
-                                val calColor = SmartColorInverter.adaptInkColorForTheme(penSettings.colorArgb, manifest.darkMode)
-                                nativeCanvas.withSave {
-                                    CalligraphyNibRenderer.drawLivePoints(
-                                        canvas = this,
-                                        points = liveCalligraphyBuffer,
-                                        argbColor = calColor,
-                                        brushSize = (penSettings.thickness * 1.45f).coerceIn(1f, 60f),
-                                        nibAngleDeg = penSettings.nibAngleDeg,
-                                        tipFlatness = penSettings.tipFlatness,
-                                        tipSharpness = penSettings.tipSharpness,
-                                        predictedPoints = liveCalligraphyPredicted,
-                                    )
-                                }
-                            }
-
-                            // Vector Shapes
+                            // Vector Shapes (drawn ABOVE highlighters, BELOW pen ink so curves/dots/labels sit cleanly on top of axes & boxes!)
                             activePageOverlays.shapes.forEach { shape ->
                                 val adaptedColor = Color(
                                     SmartColorInverter.adaptInkColorForTheme(shape.colorIntArgb, manifest.darkMode),
@@ -1698,6 +1807,37 @@ fun M2NotebookScreen(
                                             drawPath(path = path, color = adaptedColor, style = strokeStyle)
                                         }
                                     }
+                                }
+                            }
+
+                            inkStrokes.forEach { stroke ->
+                                nativeCanvas.withSave {
+                                    if (CalligraphyNibRenderer.isCalligraphyStroke(stroke)) {
+                                        CalligraphyNibRenderer.draw(this, stroke)
+                                    } else {
+                                        canvasStrokeRenderer.draw(
+                                            canvas = this,
+                                            stroke = stroke,
+                                            strokeToScreenTransform = identityMatrix,
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Live 144Hz Goodnotes-Style Calligraphy Wet Ink
+                            if (liveCalligraphyVersion >= 0 && liveCalligraphyBuffer.isNotEmpty()) {
+                                val calColor = SmartColorInverter.adaptInkColorForTheme(penSettings.colorArgb, manifest.darkMode)
+                                nativeCanvas.withSave {
+                                    CalligraphyNibRenderer.drawLivePoints(
+                                        canvas = this,
+                                        points = liveCalligraphyBuffer,
+                                        argbColor = calColor,
+                                        brushSize = (penSettings.thickness * 1.45f).coerceIn(1f, 60f),
+                                        nibAngleDeg = penSettings.nibAngleDeg,
+                                        tipFlatness = penSettings.tipFlatness,
+                                        tipSharpness = penSettings.tipSharpness,
+                                        predictedPoints = liveCalligraphyPredicted,
+                                    )
                                 }
                             }
 
@@ -1834,265 +1974,217 @@ fun M2NotebookScreen(
                                     penSettings.lineStyle == LineStyle.SOLID
 
                                 if (isLiveCalligraphy) {
-                                    // Live 144Hz Goodnotes-Style Calligraphy Surface:
-                                    // - Reads full MotionEvent.historySize coalesced sub-frame samples
-                                    // - Applies speed-adaptive One Euro Filter in real time
-                                    // - Renders MotionEventPredictor look-ahead tip to hide display latency
-                                    // - Drops ACTION_CANCEL / FLAG_CANCELED palm events cleanly
-                                    var activeCalPointerId by remember { mutableIntStateOf(-1) }
-                                    var calStrokeStartMs by remember { mutableLongStateOf(0L) }
-                                    var liveOneEuro by remember { mutableStateOf<OneEuroFilter2D?>(null) }
-
+                                    // v1.4.0 FIXED Notewise-Grade 144Hz Calligraphy Surface:
+                                    // Uses Compose awaitPointerEventScope so coordinates & change.historical
+                                    // are ALWAYS accurately inverse-transformed through graphicsLayer (zoom/pan/rotation)!
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .pointerInteropFilter { ev ->
-                                                val action = ev.actionMasked
+                                            .pointerInput(activePage.id, stylusOnlyMode) {
+                                                awaitPointerEventScope {
+                                                    var activePointerId: androidx.compose.ui.input.pointer.PointerId? = null
+                                                    var strokeStartMs = 0L
+                                                    var liveOneEuro: OneEuroFilter2D? = null
 
-                                                // Immediately discard stroke on palm cancel / FLAG_CANCELED
-                                                if (MotoPalmRejectionGuard.isPalmCanceled(ev)) {
-                                                    if (activeCalPointerId != -1) {
-                                                        activeCalPointerId = -1
-                                                        liveCalligraphyBuffer.clear()
-                                                        liveCalligraphyPredicted.clear()
-                                                        liveCalligraphyVersion++
-                                                    }
-                                                    return@pointerInteropFilter false
-                                                }
+                                                    while (true) {
+                                                        val event = awaitPointerEvent(PointerEventPass.Main)
+                                                        val changes = event.changes
+                                                        if (changes.isEmpty()) continue
 
-                                                val penNow = latestPenSettings
+                                                        val penNow = latestPenSettings
 
-                                                when (action) {
-                                                    MotionEvent.ACTION_DOWN -> {
-                                                        val toolType = ev.getToolType(0)
-                                                        if (stylusOnlyMode &&
-                                                            toolType != MotionEvent.TOOL_TYPE_STYLUS &&
-                                                            toolType != MotionEvent.TOOL_TYPE_ERASER
-                                                        ) {
-                                                            return@pointerInteropFilter false
+                                                        // 1. Wait for stroke start (DOWN)
+                                                        if (activePointerId == null) {
+                                                            val down = changes.firstOrNull { ch ->
+                                                                !ch.previousPressed && ch.pressed && !ch.isConsumed
+                                                            } ?: continue
+
+                                                            val isStylus = down.type == PointerType.Stylus || down.type == PointerType.Eraser
+                                                            if (stylusOnlyMode && !isStylus) {
+                                                                continue
+                                                            }
+
+                                                            activePointerId = down.id
+                                                            strokeStartMs = down.uptimeMillis
+                                                            val filter = if (penNow.stabilization > 0) {
+                                                                OneEuroFilter2D.forStabilization(penNow.stabilization)
+                                                            } else null
+                                                            liveOneEuro = filter
+
+                                                            val x0 = down.position.x
+                                                            val y0 = down.position.y
+                                                            filter?.filter(x0, y0, 0L)
+                                                            val p0 = MotoPenProConfig.calibrateCalligraphyPressure(
+                                                                rawPressure = down.pressure,
+                                                                sensitivity = penNow.pressureSensitivity,
+                                                            )
+                                                            liveCalligraphyBuffer.clear()
+                                                            liveCalligraphyPredicted.clear()
+                                                            liveCalligraphyBuffer.add(
+                                                                LiveCalPoint(
+                                                                    x = x0,
+                                                                    y = y0,
+                                                                    pressure = p0,
+                                                                    elapsedMs = 0L,
+                                                                ),
+                                                            )
+                                                            down.consume()
+                                                            liveCalligraphyVersion++
+                                                            continue
                                                         }
-                                                        if (ev.getTouchMajor(0) > MotoPenProConfig.PALM_TOUCH_MAJOR_PX &&
-                                                            toolType != MotionEvent.TOOL_TYPE_STYLUS
-                                                        ) {
-                                                            return@pointerInteropFilter false
-                                                        }
-                                                        activeCalPointerId = ev.getPointerId(0)
-                                                        calStrokeStartMs = ev.eventTime
-                                                        val filter = if (penNow.stabilization > 0) {
-                                                            OneEuroFilter2D.forStabilization(penNow.stabilization)
-                                                        } else null
-                                                        liveOneEuro = filter
-                                                        val x0 = ev.x
-                                                        val y0 = ev.y
-                                                        filter?.filter(x0, y0, 0L)
-                                                        val p0 = MotoPenProConfig.calibratePressure(ev.pressure, penNow.pressureSensitivity)
-                                                        liveCalligraphyBuffer.clear()
-                                                        liveCalligraphyPredicted.clear()
-                                                        liveCalligraphyBuffer.add(
-                                                            LiveCalPoint(
-                                                                x = x0,
-                                                                y = y0,
-                                                                pressure = p0,
-                                                                elapsedMs = 0L,
-                                                                tilt = ev.getAxisValue(MotionEvent.AXIS_TILT, 0),
-                                                            ),
-                                                        )
-                                                        motionPredictor.record(ev)
-                                                        liveCalligraphyVersion++
-                                                        true
-                                                    }
 
-                                                    MotionEvent.ACTION_MOVE -> {
-                                                        val pIdx = if (activeCalPointerId != -1) ev.findPointerIndex(activeCalPointerId) else -1
-                                                        if (pIdx < 0) return@pointerInteropFilter false
+                                                        // 2. Track active pointer MOVE / UP / CANCEL
+                                                        val ch = changes.firstOrNull { it.id == activePointerId }
+                                                        if (ch == null) {
+                                                            // Active pointer disappeared unexpectedly -> cancel cleanly
+                                                            activePointerId = null
+                                                            liveOneEuro = null
+                                                            liveCalligraphyBuffer.clear()
+                                                            liveCalligraphyPredicted.clear()
+                                                            liveCalligraphyVersion++
+                                                            continue
+                                                        }
+
+                                                        // If parent gesture consumed it (e.g. 2-finger pinch), cancel cleanly
+                                                        if (ch.isConsumed && !ch.pressed) {
+                                                            activePointerId = null
+                                                            liveOneEuro = null
+                                                            liveCalligraphyBuffer.clear()
+                                                            liveCalligraphyPredicted.clear()
+                                                            liveCalligraphyVersion++
+                                                            continue
+                                                        }
 
                                                         val filter = liveOneEuro
-                                                        // 1. Drain all sub-frame coalesced historical samples (zero polygonal edges!)
-                                                        val histCount = ev.historySize
-                                                        for (h in 0 until histCount) {
-                                                            val hx = ev.getHistoricalX(pIdx, h)
-                                                            val hy = ev.getHistoricalY(pIdx, h)
-                                                            val ht = (ev.getHistoricalEventTime(h) - calStrokeStartMs).coerceAtLeast(1L)
-                                                            val hp = MotoPenProConfig.calibratePressure(
-                                                                ev.getHistoricalPressure(pIdx, h),
-                                                                penNow.pressureSensitivity,
-                                                            )
+
+                                                        // Drain all 144Hz sub-frame coalesced historical samples (zero polygonal edges!)
+                                                        val histList = ch.historical
+                                                        val curPressure = MotoPenProConfig.calibrateCalligraphyPressure(
+                                                            rawPressure = ch.pressure,
+                                                            sensitivity = penNow.pressureSensitivity,
+                                                        )
+                                                        for (h in histList.indices) {
+                                                            val hp = histList[h]
+                                                            val ht = (hp.uptimeMillis - strokeStartMs).coerceAtLeast(1L)
                                                             val fx: Float
                                                             val fy: Float
                                                             if (filter != null) {
-                                                                filter.filter(hx, hy, ht)
+                                                                filter.filter(hp.position.x, hp.position.y, ht)
                                                                 fx = filter.lastX
                                                                 fy = filter.lastY
                                                             } else {
-                                                                fx = hx
-                                                                fy = hy
+                                                                fx = hp.position.x
+                                                                fy = hp.position.y
                                                             }
                                                             liveCalligraphyBuffer.add(
                                                                 LiveCalPoint(
                                                                     x = fx,
                                                                     y = fy,
-                                                                    pressure = hp,
+                                                                    pressure = curPressure,
                                                                     elapsedMs = ht,
-                                                                    tilt = ev.getHistoricalAxisValue(MotionEvent.AXIS_TILT, pIdx, h),
                                                                 ),
                                                             )
                                                         }
 
-                                                        // 2. Append current sample
-                                                        val curT = (ev.eventTime - calStrokeStartMs).coerceAtLeast(1L)
-                                                        val curP = MotoPenProConfig.calibratePressure(
-                                                            ev.getPressure(pIdx),
-                                                            penNow.pressureSensitivity,
-                                                        )
+                                                        // Append current sample
+                                                        val curT = (ch.uptimeMillis - strokeStartMs).coerceAtLeast(1L)
                                                         val curX: Float
                                                         val curY: Float
-                                                        if (filter != null) {
-                                                            filter.filter(ev.getX(pIdx), ev.getY(pIdx), curT)
+                                                        if (filter != null && ch.pressed) {
+                                                            filter.filter(ch.position.x, ch.position.y, curT)
                                                             curX = filter.lastX
                                                             curY = filter.lastY
                                                         } else {
-                                                            curX = ev.getX(pIdx)
-                                                            curY = ev.getY(pIdx)
+                                                            curX = ch.position.x
+                                                            curY = ch.position.y
                                                         }
                                                         liveCalligraphyBuffer.add(
                                                             LiveCalPoint(
                                                                 x = curX,
                                                                 y = curY,
-                                                                pressure = curP,
+                                                                pressure = curPressure,
                                                                 elapsedMs = curT,
-                                                                tilt = ev.getAxisValue(MotionEvent.AXIS_TILT, pIdx),
                                                             ),
                                                         )
+                                                        ch.consume()
 
-                                                        // 3. Record & render 144Hz MotionEventPredictor look-ahead tip
-                                                        motionPredictor.record(ev)
-                                                        liveCalligraphyPredicted.clear()
-                                                        val predicted = motionPredictor.predict()
-                                                        if (predicted != null) {
-                                                            try {
-                                                                val predIdx = predicted.findPointerIndex(activeCalPointerId)
-                                                                if (predIdx >= 0) {
-                                                                    for (ph in 0 until predicted.historySize) {
-                                                                        liveCalligraphyPredicted.add(
-                                                                            LiveCalPoint(
-                                                                                x = predicted.getHistoricalX(predIdx, ph),
-                                                                                y = predicted.getHistoricalY(predIdx, ph),
-                                                                                pressure = curP,
-                                                                                elapsedMs = (predicted.getHistoricalEventTime(ph) - calStrokeStartMs).coerceAtLeast(curT + 1L),
-                                                                            ),
-                                                                        )
-                                                                    }
-                                                                    liveCalligraphyPredicted.add(
-                                                                        LiveCalPoint(
-                                                                            x = predicted.getX(predIdx),
-                                                                            y = predicted.getY(predIdx),
-                                                                            pressure = curP,
-                                                                            elapsedMs = (predicted.eventTime - calStrokeStartMs).coerceAtLeast(curT + 2L),
-                                                                        ),
-                                                                    )
-                                                                }
-                                                            } finally {
-                                                                predicted.recycle()
-                                                            }
-                                                        }
+                                                        if (ch.pressed) {
+                                                            liveCalligraphyVersion++
+                                                        } else {
+                                                            // Pointer lifted -> commit Calligraphy stroke!
+                                                            val captured = ArrayList(liveCalligraphyBuffer)
+                                                            activePointerId = null
+                                                            liveOneEuro = null
+                                                            liveCalligraphyBuffer.clear()
+                                                            liveCalligraphyPredicted.clear()
+                                                            liveCalligraphyVersion++
 
-                                                        liveCalligraphyVersion++
-                                                        true
-                                                    }
-
-                                                    MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                                                        val liftedId = ev.getPointerId(ev.actionIndex)
-                                                        if (activeCalPointerId == -1 || (action == MotionEvent.ACTION_POINTER_UP && liftedId != activeCalPointerId)) {
-                                                            return@pointerInteropFilter false
-                                                        }
-                                                        val pIdx = ev.findPointerIndex(activeCalPointerId)
-                                                        if (pIdx >= 0) {
-                                                            val endT = (ev.eventTime - calStrokeStartMs).coerceAtLeast(1L)
-                                                            liveCalligraphyBuffer.add(
-                                                                LiveCalPoint(
-                                                                    x = ev.getX(pIdx),
-                                                                    y = ev.getY(pIdx),
-                                                                    pressure = MotoPenProConfig.calibratePressure(ev.getPressure(pIdx), penNow.pressureSensitivity),
-                                                                    elapsedMs = endT,
-                                                                ),
+                                                            val builtStroke = CalligraphyNibRenderer.buildInkStroke(
+                                                                points = captured,
+                                                                brush = latestInkBrush,
+                                                                nibAngleDeg = penNow.nibAngleDeg,
+                                                                tipFlatness = penNow.tipFlatness,
                                                             )
-                                                        }
-                                                        motionPredictor.record(ev)
-                                                        val captured = ArrayList(liveCalligraphyBuffer)
-                                                        activeCalPointerId = -1
-                                                        liveOneEuro = null
-                                                        liveCalligraphyBuffer.clear()
-                                                        liveCalligraphyPredicted.clear()
-                                                        liveCalligraphyVersion++
+                                                            if (builtStroke != null) {
+                                                                val pageNow = latestActivePage
+                                                                val currentStrokes = latestStrokesByPage[pageNow.id].orEmpty()
+                                                                val currentOverlays = latestOverlaysByPage[pageNow.id] ?: PageOverlayData()
 
-                                                        val builtStroke = CalligraphyNibRenderer.buildInkStroke(
-                                                            points = captured,
-                                                            brush = latestInkBrush,
-                                                            nibAngleDeg = penNow.nibAngleDeg,
-                                                            tipFlatness = penNow.tipFlatness,
-                                                        )
-                                                        if (builtStroke != null) {
-                                                            val pageNow = latestActivePage
-                                                            val currentStrokes = latestStrokesByPage[pageNow.id].orEmpty()
-                                                            val currentOverlays = latestOverlaysByPage[pageNow.id] ?: PageOverlayData()
-
-                                                            // 1. Scribble-to-Erase
-                                                            if (penNow.scribbleToErase) {
-                                                                val scribbleRect = ScribbleDetector.detectScribbleRect(builtStroke)
-                                                                if (scribbleRect != null) {
-                                                                    val remStrokes = currentStrokes.filterNot { StrokeEraser.strokesIntersectRect(it, scribbleRect) }
-                                                                    val remShapes = currentOverlays.shapes.filterNot { StrokeEraser.shapeIntersectsRect(it, scribbleRect) }
-                                                                    if (remStrokes.size != currentStrokes.size || remShapes.size != currentOverlays.shapes.size) {
-                                                                        pushUndoSnapshot()
-                                                                        strokesByPage = strokesByPage + (pageNow.id to remStrokes)
-                                                                        val nextOv = currentOverlays.copy(shapes = remShapes)
-                                                                        overlaysByPage = overlaysByPage + (pageNow.id to nextOv)
-                                                                        persistState(latestManifest, pageNow.id, strokes = remStrokes, overlays = nextOv)
-                                                                        return@pointerInteropFilter true
+                                                                // 1. Scribble-to-Erase
+                                                                if (penNow.scribbleToErase) {
+                                                                    val scribbleRect = ScribbleDetector.detectScribbleRect(builtStroke)
+                                                                    if (scribbleRect != null) {
+                                                                        val remStrokes = currentStrokes.filterNot { StrokeEraser.strokesIntersectRect(it, scribbleRect) }
+                                                                        val remShapes = currentOverlays.shapes.filterNot { StrokeEraser.shapeIntersectsRect(it, scribbleRect) }
+                                                                        if (remStrokes.size != currentStrokes.size || remShapes.size != currentOverlays.shapes.size) {
+                                                                            pushUndoSnapshot()
+                                                                            strokesByPage = strokesByPage + (pageNow.id to remStrokes)
+                                                                            val nextOv = currentOverlays.copy(shapes = remShapes)
+                                                                            overlaysByPage = overlaysByPage + (pageNow.id to nextOv)
+                                                                            persistState(latestManifest, pageNow.id, strokes = remStrokes, overlays = nextOv)
+                                                                            continue
+                                                                        }
                                                                     }
                                                                 }
-                                                            }
 
-                                                            // 1b. Circle-to-Lasso selection from Pen mode
-                                                            if (penNow.circleToLasso) {
-                                                                val loop = LassoEngine.detectCircleLassoPolygon(builtStroke)
-                                                                if (loop != null) {
-                                                                    val hitStrokes = currentStrokes.indices.filter { idx ->
-                                                                        LassoEngine.isStrokeSelectedByPolygon(currentStrokes[idx], loop)
-                                                                    }.toSet()
-                                                                    val hitShapes = currentOverlays.shapes.filter { sh ->
-                                                                        LassoEngine.isPointInPolygon(Offset(sh.centerX, sh.centerY), loop)
-                                                                    }.map { it.id }.toSet()
-                                                                    if (hitStrokes.isNotEmpty() || hitShapes.isNotEmpty()) {
-                                                                        selectedImageId = null
-                                                                        selectedTextId = null
-                                                                        selectedStrokeIndices = hitStrokes
-                                                                        selectedShapeIds = hitShapes
-                                                                        activeTool = ActiveTool.LASSO
-                                                                        return@pointerInteropFilter true
+                                                                // 1b. Circle-to-Lasso selection from Pen mode
+                                                                if (penNow.circleToLasso) {
+                                                                    val loop = LassoEngine.detectCircleLassoPolygon(builtStroke)
+                                                                    if (loop != null) {
+                                                                        val hitStrokes = currentStrokes.indices.filter { idx ->
+                                                                            LassoEngine.isStrokeSelectedByPolygon(currentStrokes[idx], loop)
+                                                                        }.toSet()
+                                                                        val hitShapes = currentOverlays.shapes.filter { sh ->
+                                                                            LassoEngine.isPointInPolygon(Offset(sh.centerX, sh.centerY), loop)
+                                                                        }.map { it.id }.toSet()
+                                                                        if (hitStrokes.isNotEmpty() || hitShapes.isNotEmpty()) {
+                                                                            selectedImageId = null
+                                                                            selectedTextId = null
+                                                                            selectedStrokeIndices = hitStrokes
+                                                                            selectedShapeIds = hitShapes
+                                                                            activeTool = ActiveTool.LASSO
+                                                                            continue
+                                                                        }
                                                                     }
                                                                 }
-                                                            }
 
-                                                            // 2. Hold-to-Draw Shape Snapping
-                                                            if (penNow.holdToDrawShape) {
-                                                                val snapped = ShapeRecognizer.tryRecognizeShape(builtStroke, isDashed = false)
-                                                                if (snapped != null) {
-                                                                    updateActiveOverlays({ it.copy(shapes = it.shapes + snapped) })
-                                                                    return@pointerInteropFilter true
+                                                                // 2. Hold-to-Draw Shape Snapping
+                                                                if (penNow.holdToDrawShape) {
+                                                                    val snapped = ShapeRecognizer.tryRecognizeShape(builtStroke, isDashed = false)
+                                                                    if (snapped != null) {
+                                                                        updateActiveOverlays({ it.copy(shapes = it.shapes + snapped) })
+                                                                        continue
+                                                                    }
                                                                 }
-                                                            }
 
-                                                            // 3. Commit already One-Euro-smoothed Goodnotes calligraphy stroke
-                                                            pushUndoSnapshot()
-                                                            val updated = currentStrokes + builtStroke
-                                                            strokesByPage = strokesByPage + (pageNow.id to updated)
-                                                            persistState(latestManifest, pageNow.id, strokes = updated)
+                                                                // 3. Commit Notewise-grade Calligraphy stroke
+                                                                pushUndoSnapshot()
+                                                                val updated = currentStrokes + builtStroke
+                                                                strokesByPage = strokesByPage + (pageNow.id to updated)
+                                                                persistState(latestManifest, pageNow.id, strokes = updated)
+                                                            }
                                                         }
-                                                        true
                                                     }
-
-                                                    else -> activeCalPointerId != -1
                                                 }
                                             },
                                     )
@@ -3063,6 +3155,7 @@ fun M2NotebookScreen(
                 onZoomPillClick = { showZoomPopover = true },
                 onToggleFrameLock = { isFrameLocked = !isFrameLocked },
                 onPageNumberClick = { showGoToPage = true },
+                darkMode = manifest.darkMode,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(16.dp)
@@ -3084,6 +3177,7 @@ fun M2NotebookScreen(
                 penSettings = penSettings,
                 highlighterSettings = highlighterSettings,
                 laserSettings = laserSettings,
+                darkMode = manifest.darkMode,
                 onPenSettingsChange = { penSettings = it },
                 onHighlighterSettingsChange = { highlighterSettings = it },
                 onLaserSettingsChange = { laserSettings = it },

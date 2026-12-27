@@ -885,13 +885,15 @@ object CalligraphyNibRenderer {
         val fillPaint = buf.fillPaint
         fillPaint.color = argbColor
 
-        val baseHalfW = (brushSize * 0.68f).coerceAtLeast(2.0f)
-        val minHairline = (baseHalfW * (1f - tipFlatness * 0.85f)).coerceAtLeast(0.75f)
+        // Notewise-grade Calligraphy dynamic range: crisp hairlines on light/upstrokes,
+        // lush expressive ribbons on pressed downstrokes (up to ~6.5:1 contrast).
+        val baseHalfW = (brushSize * 0.72f).coerceAtLeast(2.0f)
+        val minHairline = (baseHalfW * (1f - tipFlatness * 0.86f)).coerceAtLeast(0.65f)
 
-        // Single tap: draw a crisp rotated calligraphy nib dot
+        // Single tap dot (periods, i-dots, punctuation): crisp angled calligraphy oval
         if (n == 1) {
-            val rX = baseHalfW * (0.55f + 0.55f * buf.inP[0])
-            val rY = minHairline.coerceAtLeast(rX * (1f - tipFlatness * 0.72f))
+            val rX = baseHalfW * (0.42f + 0.65f * buf.inP[0])
+            val rY = minHairline.coerceAtLeast(rX * (1f - tipFlatness * 0.68f))
             canvas.save()
             canvas.translate(buf.inX[0], buf.inY[0])
             canvas.rotate((-nibAngleRad * 180.0 / PI).toFloat())
@@ -900,7 +902,7 @@ object CalligraphyNibRenderer {
             return
         }
 
-        // 1. Subdivide input polyline along Quadratic Bezier midpoints for silky curves
+        // 1. Subdivide input polyline along Quadratic Bezier midpoints for silky 144Hz curves
         var spCount = 0
         fun pushSpline(x: Float, y: Float, w: Float) {
             buf.ensureSplineCapacity(spCount + 1)
@@ -925,7 +927,7 @@ object CalligraphyNibRenderer {
                 else -> buf.inY[i + 1] - buf.inY[i - 1]
             }
             val dist = hypot(dx, dy)
-            val strokeAngle = if (dist > 0.25f) {
+            val strokeAngle = if (dist > 0.20f) {
                 val a = atan2(dy, dx)
                 prevAngle = a
                 hasAngle = true
@@ -936,36 +938,43 @@ object CalligraphyNibRenderer {
                 nibAngleRad + (PI / 2.0).toFloat()
             }
 
-            // Goodnotes nib angle contrast: abs(sin(strokeAngle + nibAngle)) in screen coords (Y down)
+            // Chiseled broad-edge nib angle contrast: abs(sin(strokeAngle + nibAngle))
             val dirSin = abs(sin((strokeAngle + nibAngleRad).toDouble()).toFloat())
-            val nibContrast = (1f - tipFlatness) + tipFlatness * dirSin
+            // Notewise signature downstroke-thick / upstroke-thin natural calligraphy flow
+            val normDy = if (dist > 0.20f) (dy / dist).coerceIn(-1f, 1f) else 0f
+            val downstrokeBias = 0.88f + 0.24f * ((normDy + 1f) * 0.5f) // 0.88 on upstrokes -> 1.12 on downstrokes
+            val nibContrast = ((1f - tipFlatness * 0.85f) + tipFlatness * 0.85f * dirSin) * downstrokeBias
 
-            // Inverse velocity thinning: fast flicks become crisper/thinner
+            // Inverse velocity thinning: fast flicks become razor-crisp
             val velFactor = if (i > 0) {
                 val segDist = hypot(buf.inX[i] - buf.inX[i - 1], buf.inY[i] - buf.inY[i - 1])
                 val dt = (buf.inT[i] - buf.inT[i - 1]).coerceAtLeast(1L).toFloat()
                 val vel = segDist / dt
-                (1f / (1f + 0.24f * (vel / refVel).coerceIn(0f, 1.6f)))
+                (1f / (1f + 0.26f * (vel / refVel).coerceIn(0f, 1.8f)))
             } else {
                 1f
             }
 
-            // Entry/exit tip sharpness taper
+            // Natural tapered entry & exit tips
             val frac = i.toFloat() / (n - 1).coerceAtLeast(1).toFloat()
-            val taperFloor = (1f - 0.65f * tipSharpness).coerceIn(0.28f, 1f)
+            val taperFloor = (1f - 0.72f * tipSharpness).coerceIn(0.22f, 1f)
             val startTaper = (frac / 0.08f).coerceIn(taperFloor, 1f)
-            val endTaper = ((1f - frac) / 0.12f).coerceIn(taperFloor, 1f)
+            val endTaper = ((1f - frac) / 0.14f).coerceIn(taperFloor, 1f)
 
-            val rawHalfW = baseHalfW * nibContrast * (0.50f + 0.72f * buf.inP[i]) * velFactor * startTaper * endTaper
-            buf.inP[i] = rawHalfW.coerceAtLeast(minHairline)
+            // Strong Notewise pressure response (0.24x light touch -> 1.48x firm press)
+            val pressureWidth = 0.24f + 1.24f * buf.inP[i]
+            val rawHalfW = baseHalfW * nibContrast * pressureWidth * velFactor * startTaper * endTaper
+            buf.inP[i] = rawHalfW.coerceIn(minHairline, baseHalfW * 1.65f)
         }
 
-        // Smooth width transitions slightly across neighbors to avoid sudden steps
-        for (i in 1 until n - 1) {
-            buf.inP[i] = 0.25f * buf.inP[i - 1] + 0.50f * buf.inP[i] + 0.25f * buf.inP[i + 1]
+        // 3-pass Gaussian width smoothing eliminates any stepped thickness changes on curves
+        for (pass in 0 until 3) {
+            for (i in 1 until n - 1) {
+                buf.inP[i] = 0.25f * buf.inP[i - 1] + 0.50f * buf.inP[i] + 0.25f * buf.inP[i + 1]
+            }
         }
 
-        // Quadratic Bezier midpoint spline sampling
+        // High-precision Quadratic Bezier midpoint spline sampling (2.2px chord step)
         pushSpline(buf.inX[0], buf.inY[0], buf.inP[0])
         var prevMidX = buf.inX[0]
         var prevMidY = buf.inY[0]
@@ -980,7 +989,7 @@ object CalligraphyNibRenderer {
             val midW = if (i == n - 1) buf.inP[i] else (cw + buf.inP[i]) * 0.5f
 
             val chord = hypot(midX - prevMidX, midY - prevMidY)
-            val steps = (chord / 3.0f).toInt().coerceIn(1, 10)
+            val steps = (chord / 2.2f).toInt().coerceIn(1, 12)
             for (s in 1..steps) {
                 val t = s.toFloat() / steps.toFloat()
                 val inv = 1f - t
@@ -996,7 +1005,7 @@ object CalligraphyNibRenderer {
 
         if (spCount < 2) return
 
-        // 2. Extrude left/right ribbon vertices along unit spline normals
+        // 2. Extrude left/right ribbon vertices along smoothed unit spline normals
         var lastNx = 0f
         var lastNy = 1f
         for (i in 0 until spCount) {
@@ -1014,8 +1023,19 @@ object CalligraphyNibRenderer {
             val nx: Float
             val ny: Float
             if (len > 1e-3f) {
-                nx = -dy / len
-                ny = dx / len
+                val rawNx = -dy / len
+                val rawNy = dx / len
+                // Gentle normal continuity blend prevents harsh ribbon pinches on tight cursive loops
+                val bx = if (i > 0) 0.72f * rawNx + 0.28f * lastNx else rawNx
+                val by = if (i > 0) 0.72f * rawNy + 0.28f * lastNy else rawNy
+                val bLen = hypot(bx, by)
+                if (bLen > 1e-3f) {
+                    nx = bx / bLen
+                    ny = by / bLen
+                } else {
+                    nx = rawNx
+                    ny = rawNy
+                }
                 lastNx = nx
                 lastNy = ny
             } else {
@@ -1053,28 +1073,41 @@ object CalligraphyNibRenderer {
         nibAngleDeg: Float = MotoPenProConfig.DEFAULT_NIB_ANGLE_DEG,
         tipFlatness: Float = MotoPenProConfig.DEFAULT_TIP_FLATNESS,
     ): Stroke? {
-        if (points.size < 2) return null
+        if (points.isEmpty()) return null
+        // Allow single-tap dots (periods, i-dots) by emitting a micro-segment
+        val safePoints = if (points.size == 1) {
+            val p0 = points[0]
+            listOf(p0, p0.copy(x = p0.x + 0.5f, y = p0.y + 0.5f, elapsedMs = p0.elapsedMs + 8L))
+        } else {
+            points
+        }
         val batch = MutableStrokeInputBatch()
         val angleRad = (nibAngleDeg.coerceIn(0f, 90f) * PI / 180.0).toFloat()
         val flatClamped = tipFlatness.coerceIn(0.15f, 0.95f)
         var lastT = -1L
-        for (pt in points) {
+        var addedCount = 0
+        for (pt in safePoints) {
+            if (!pt.x.isFinite() || !pt.y.isFinite()) continue
             val t = if (pt.elapsedMs <= lastT) lastT + 1L else pt.elapsedMs
             lastT = t
-            batch.add(
-                androidx.ink.brush.InputToolType.STYLUS,
-                pt.x,
-                pt.y,
-                t,
-                pressure = pt.pressure.coerceIn(0.08f, 1f),
-                tiltRadians = flatClamped,
-                orientationRadians = angleRad,
-            )
+            val pSafe = if (pt.pressure.isFinite()) pt.pressure.coerceIn(0.06f, 1f) else 0.55f
+            runCatching {
+                batch.add(
+                    androidx.ink.brush.InputToolType.STYLUS,
+                    pt.x,
+                    pt.y,
+                    t,
+                    pressure = pSafe,
+                    tiltRadians = flatClamped,
+                    orientationRadians = angleRad,
+                )
+                addedCount++
+            }
         }
-        return Stroke(brush = brush, inputs = batch)
+        if (addedCount < 1) return null
+        return runCatching { Stroke(brush = brush, inputs = batch) }.getOrNull()
     }
 }
-
 
 /**
  * Continuous Uniform-Alpha Highlighter Layer Renderer.

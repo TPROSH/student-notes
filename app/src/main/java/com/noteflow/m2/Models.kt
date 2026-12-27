@@ -58,9 +58,9 @@ enum class ActiveTool(val label: String) {
 }
 
 enum class PenBrushKind(val label: String, val subtitle: String) {
-    FOUNTAIN("Fountain", "Natural subtle pressure variation"),
-    BALL("Ball", "Even uniform width regardless of pressure"),
-    CALLIGRAPHY("Calligraphy", "Strong pressure & downstroke contrast"),
+    FOUNTAIN("Natural", "Smooth subtle pressure variation"),
+    BALL("Ball", "Crisp even width regardless of pressure"),
+    CALLIGRAPHY("Calligraphy", "Notewise-style strong pressure & downstroke contrast"),
 }
 
 enum class LineStyle(val label: String) {
@@ -72,6 +72,19 @@ enum class PageFilter(val label: String) {
     ALL("All pages"),
     BOOKMARKED("Bookmarked"),
 }
+
+/**
+ * Per-pen remembered preset (Notewise style): each pen kind remembers its own
+ * thickness, pressure sensitivity, stabilization, and calligraphy nib geometry.
+ */
+data class PenKindPreset(
+    val thickness: Float,
+    val pressureSensitivity: Float,
+    val stabilization: Int,
+    val tipFlatness: Float = MotoPenProConfig.DEFAULT_TIP_FLATNESS,
+    val nibAngleDeg: Float = MotoPenProConfig.DEFAULT_NIB_ANGLE_DEG,
+    val tipSharpness: Float = MotoPenProConfig.DEFAULT_TIP_SHARPNESS,
+)
 
 data class PenSettings(
     val brushKind: PenBrushKind = PenBrushKind.FOUNTAIN,
@@ -86,7 +99,56 @@ data class PenSettings(
     val holdToDrawShape: Boolean = true,
     val scribbleToErase: Boolean = true,
     val circleToLasso: Boolean = false,
-)
+    val presetsByKind: Map<PenBrushKind, PenKindPreset> = defaultPresets(),
+) {
+    fun switchBrushKind(target: PenBrushKind): PenSettings {
+        if (target == brushKind) return this
+        val savedCurrent = presetsByKind + (
+            brushKind to PenKindPreset(
+                thickness = thickness,
+                pressureSensitivity = pressureSensitivity,
+                stabilization = stabilization,
+                tipFlatness = tipFlatness,
+                nibAngleDeg = nibAngleDeg,
+                tipSharpness = tipSharpness,
+            )
+            )
+        val restored = savedCurrent[target] ?: defaultPresets()[target]!!
+        return copy(
+            brushKind = target,
+            thickness = restored.thickness,
+            pressureSensitivity = restored.pressureSensitivity,
+            stabilization = restored.stabilization,
+            tipFlatness = restored.tipFlatness,
+            nibAngleDeg = restored.nibAngleDeg,
+            tipSharpness = restored.tipSharpness,
+            presetsByKind = savedCurrent,
+        )
+    }
+
+    companion object {
+        fun defaultPresets(): Map<PenBrushKind, PenKindPreset> = mapOf(
+            PenBrushKind.FOUNTAIN to PenKindPreset(
+                thickness = 5.5f,
+                pressureSensitivity = 0.55f,
+                stabilization = 12,
+            ),
+            PenBrushKind.BALL to PenKindPreset(
+                thickness = 5.0f,
+                pressureSensitivity = 0.0f,
+                stabilization = 10,
+            ),
+            PenBrushKind.CALLIGRAPHY to PenKindPreset(
+                thickness = 6.5f,
+                pressureSensitivity = 0.80f,
+                stabilization = 18,
+                tipFlatness = 0.78f,
+                nibAngleDeg = 40f,
+                tipSharpness = 0.45f,
+            ),
+        )
+    }
+}
 
 data class HighlighterSettings(
     val colorArgb: Int = 0xFFFFEB3B.toInt(),

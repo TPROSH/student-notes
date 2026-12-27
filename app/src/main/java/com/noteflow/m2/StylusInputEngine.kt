@@ -16,9 +16,9 @@ object MotoPenProConfig {
     const val PRESSURE_MAX_RAW = 1.05f
     const val DEFAULT_PRESSURE_GAMMA = 0.72f
     const val DEFAULT_NIB_ANGLE_DEG = 40f
-    const val DEFAULT_TIP_FLATNESS = 0.72f
-    const val DEFAULT_TIP_SHARPNESS = 0.35f
-    const val DEFAULT_STABILIZATION = 10
+    const val DEFAULT_TIP_FLATNESS = 0.78f
+    const val DEFAULT_TIP_SHARPNESS = 0.45f
+    const val DEFAULT_STABILIZATION = 12
     const val PALM_COOLDOWN_MS = 380L
     const val PALM_TOUCH_MAJOR_PX = 115f
     const val VELOCITY_THINNING_REF_PX_PER_MS = 2.6f
@@ -33,13 +33,34 @@ object MotoPenProConfig {
         sensitivity: Float = 0.55f,
         gamma: Float = DEFAULT_PRESSURE_GAMMA,
     ): Float {
-        if (rawPressure < 0f) return 0.55f
+        if (rawPressure < 0f || rawPressure.isNaN()) return 0.52f
         val clamped = rawPressure.coerceIn(0f, PRESSURE_MAX_RAW)
         if (clamped <= PRESSURE_DEADZONE) return 0.08f
         val norm = ((clamped - PRESSURE_DEADZONE) / (PRESSURE_MAX_RAW - PRESSURE_DEADZONE)).coerceIn(0f, 1f)
         val curved = norm.toDouble().pow(gamma.toDouble()).toFloat()
         val sens = sensitivity.coerceIn(0f, 1f)
         return (0.14f + (curved - 0.14f) * (0.45f + 0.75f * sens)).coerceIn(0.08f, 1.0f)
+    }
+
+    /**
+     * Notewise-style high-contrast Calligraphy pressure curve:
+     * Produces delicate hairlines on light touch and rich, expressive bold strokes
+     * under firm Moto Pen Pro pressure, with smooth Hermite S-curve transitions.
+     */
+    fun calibrateCalligraphyPressure(
+        rawPressure: Float,
+        sensitivity: Float = 0.80f,
+    ): Float {
+        if (rawPressure < 0f || rawPressure.isNaN()) return 0.55f
+        val clamped = rawPressure.coerceIn(0f, PRESSURE_MAX_RAW)
+        if (clamped <= PRESSURE_DEADZONE) return 0.06f
+        val norm = ((clamped - PRESSURE_DEADZONE) / (PRESSURE_MAX_RAW - PRESSURE_DEADZONE)).coerceIn(0f, 1f)
+        // Smooth S-curve blended with P^0.78 for wide dynamic range without harsh jumps
+        val powCurve = norm.toDouble().pow(0.78).toFloat()
+        val sCurve = powCurve * powCurve * (3f - 2f * powCurve)
+        val blended = 0.55f * powCurve + 0.45f * sCurve
+        val sens = sensitivity.coerceIn(0f, 1f)
+        return (0.06f + blended * (0.38f + 0.62f * sens)).coerceIn(0.06f, 1.0f)
     }
 }
 
@@ -128,12 +149,12 @@ class OneEuroFilter2D(
     companion object {
         /**
          * Maps user-facing stabilization slider (0..100) to speed-adaptive One Euro parameters.
-         * At 10% (default), slow jitter vanishes while 144Hz cursive stays locked to the nib.
+         * At 12–18% (default), slow jitter vanishes while 144Hz cursive stays locked to the nib.
          */
         fun forStabilization(stabilization: Int): OneEuroFilter2D {
             val s = stabilization.coerceIn(0, 100) / 100f
-            val minCutoff = 5.2f * (0.105f).toDouble().pow(s.toDouble()).toFloat()
-            val beta = 0.055f * (0.08f).toDouble().pow(s.toDouble()).toFloat()
+            val minCutoff = 5.4f * (0.105f).toDouble().pow(s.toDouble()).toFloat()
+            val beta = 0.060f * (0.08f).toDouble().pow(s.toDouble()).toFloat()
             return OneEuroFilter2D(minCutoff = minCutoff, beta = beta, dCutoff = 1.2f)
         }
     }
