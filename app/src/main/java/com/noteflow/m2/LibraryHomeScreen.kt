@@ -1300,8 +1300,9 @@ private fun GoodNotesNotebookTile(
         ) {
             val bmp = previewBitmap?.takeIf { !it.isRecycled }
             if (bmp != null) {
+                val imgBmp = remember(bmp) { bmp.asImageBitmap() }
                 Image(
-                    bitmap = bmp.asImageBitmap(),
+                    bitmap = imgBmp,
                     contentDescription = "Page 1 preview of ${entry.title}",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -1447,6 +1448,8 @@ private fun queryDisplayName(context: android.content.Context, uri: Uri): String
 }
 
 private object LibraryThumbnailCache {
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val thumbDispatcher = Dispatchers.IO.limitedParallelism(2)
     private val cache = object : LruCache<String, Bitmap>(12 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
     }
@@ -1457,7 +1460,7 @@ private object LibraryThumbnailCache {
         context: android.content.Context,
         notebookId: String,
         cacheKey: String,
-    ): Bitmap? = withContext(Dispatchers.IO) {
+    ): Bitmap? = withContext(thumbDispatcher) {
         get(cacheKey)?.let { return@withContext it }
         runCatching {
             val nbStore = NotebookStore(context, notebookId)

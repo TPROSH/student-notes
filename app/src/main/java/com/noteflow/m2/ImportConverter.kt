@@ -92,12 +92,15 @@ class ImportConverter(
         val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
         val bmp = BitmapFactory.decodeFile(srcFile.absolutePath, opts) ?: error("Cannot decode image")
         try {
-            val l = (leftFrac.coerceIn(0f, 0.9f) * bmp.width).roundToInt()
-            val t = (topFrac.coerceIn(0f, 0.9f) * bmp.height).roundToInt()
-            val r = (rightFrac.coerceIn(0.1f, 1f) * bmp.width).roundToInt().coerceAtLeast(l + 16)
-            val b = (bottomFrac.coerceIn(0.1f, 1f) * bmp.height).roundToInt().coerceAtLeast(t + 16)
-            val w = (r - l).coerceAtMost(bmp.width - l).coerceAtLeast(16)
-            val h = (b - t).coerceAtMost(bmp.height - t).coerceAtLeast(16)
+            if (bmp.width < 2 || bmp.height < 2) error("Image too small to crop")
+            val minCropW = min(16, bmp.width)
+            val minCropH = min(16, bmp.height)
+            val l = (leftFrac.coerceIn(0f, 0.95f) * bmp.width).roundToInt().coerceIn(0, bmp.width - minCropW)
+            val t = (topFrac.coerceIn(0f, 0.95f) * bmp.height).roundToInt().coerceIn(0, bmp.height - minCropH)
+            val r = (rightFrac.coerceIn(0.05f, 1f) * bmp.width).roundToInt().coerceIn(l + minCropW, bmp.width)
+            val b = (bottomFrac.coerceIn(0.05f, 1f) * bmp.height).roundToInt().coerceIn(t + minCropH, bmp.height)
+            val w = (r - l).coerceIn(1, bmp.width - l)
+            val h = (b - t).coerceIn(1, bmp.height - t)
             val cropped = Bitmap.createBitmap(bmp, l, t, w, h)
             val newAsset = "crop_${UUID.randomUUID()}.png"
             FileOutputStream(store.assetFile(newAsset)).use { out ->

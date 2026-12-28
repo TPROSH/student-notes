@@ -792,7 +792,7 @@ object CalligraphyNibRenderer {
         val n = inputs.size
         if (n < 1) return
 
-        val buf = threadBuffers.get()!!
+        val buf = threadBuffers.get() ?: RibbonWorkBuffers().also { threadBuffers.set(it) }
         buf.ensureInputCapacity(n)
         val scratch = buf.scratchInput
         var nibAngleRad = DEFAULT_NIB_ANGLE_RAD
@@ -800,8 +800,8 @@ object CalligraphyNibRenderer {
 
         for (i in 0 until n) {
             inputs.populate(i, scratch)
-            buf.inX[i] = scratch.x
-            buf.inY[i] = scratch.y
+            buf.inX[i] = if (scratch.x.isFinite()) scratch.x else 0f
+            buf.inY[i] = if (scratch.y.isFinite()) scratch.y else 0f
             buf.inP[i] = if (scratch.pressure >= 0f) scratch.pressure.coerceIn(0.08f, 1f) else 0.55f
             buf.inT[i] = scratch.elapsedTimeMillis
             if (i == 0) {
@@ -840,7 +840,7 @@ object CalligraphyNibRenderer {
         val total = points.size + predictedPoints.size
         if (total < 1) return
 
-        val buf = threadBuffers.get()!!
+        val buf = threadBuffers.get() ?: RibbonWorkBuffers().also { threadBuffers.set(it) }
         buf.ensureInputCapacity(total)
         var idx = 0
         for (i in points.indices) {

@@ -7,7 +7,9 @@ import android.graphics.pdf.PdfRenderer
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -38,6 +40,9 @@ class PageBitmapCache(private val store: NotebookStore) {
     }
 
     private val rendererMutex = Mutex()
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val decodeDispatcher = Dispatchers.IO.limitedParallelism(2)
+    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val openRenderers = mutableMapOf<String, Pair<ParcelFileDescriptor, PdfRenderer>>()
 
     private fun getOrOpenRendererLocked(assetName: String): PdfRenderer? {
@@ -63,7 +68,7 @@ class PageBitmapCache(private val store: NotebookStore) {
     suspend fun renderFullPage(
         page: NotebookPage,
         maxLongEdgePx: Int = 2000,
-    ): LoadedPageRender = withContext(Dispatchers.IO) {
+    ): LoadedPageRender = withContext(decodeDispatcher) {
         when (page.kind) {
             PageKind.BLANK_RULED -> LoadedPageRender(null, 0, 0, emptyList())
 
@@ -100,7 +105,8 @@ class PageBitmapCache(private val store: NotebookStore) {
                 rendererMutex.withLock {
                     val renderer = getOrOpenRendererLocked(asset)
                         ?: return@withContext LoadedPageRender(null, 0, 0, emptyList())
-                    val safeIndex = page.sourcePageIndex.coerceIn(0, (renderer.pageCount - 1).coerceAtLeast(0))
+                    if (renderer.pageCount <= 0) return@withContext LoadedPageRender(null, 0, 0, emptyList())
+                    val safeIndex = page.sourcePageIndex.coerceIn(0, renderer.pageCount - 1)
                     renderer.openPage(safeIndex).use { pdfPage ->
                         val wPts = pdfPage.width.coerceAtLeast(1)
                         val hPts = pdfPage.height.coerceAtLeast(1)
@@ -128,11 +134,15 @@ class PageBitmapCache(private val store: NotebookStore) {
                             maxLongEdgePx.toFloat() / hPts,
                         ).coerceIn(0.5f, 3.0f)
 
-                        val bmp = Bitmap.createBitmap(
-                            (wPts * scale).toInt().coerceAtLeast(1),
-                            (hPts * scale).toInt().coerceAtLeast(1),
-                            Bitmap.Config.ARGB_8888,
-                        )
+                        val outW = (wPts * scale).toInt().coerceIn(1, 2400)
+                        val outH = (hPts * scale).toInt().coerceIn(1, 2400)
+                        val bmp = try {
+                            Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+                        } catch (_: OutOfMemoryError) {
+                            mainCache.evictAll()
+                            thumbCache.evictAll()
+                            return@withContext LoadedPageRender(null, wPts, hPts, links)
+                        }
                         bmp.eraseColor(Color.WHITE)
                         pdfPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                         mainCache.put(key, bmp)
@@ -147,13 +157,13 @@ class PageBitmapCache(private val store: NotebookStore) {
         val indices = listOf(centerIndex - 1, centerIndex + 1, centerIndex - 2, centerIndex + 2)
         for (idx in indices) {
             if (idx in pages.indices) {
-                runCatching { renderFullPage(pages[idx]) }
+                runSuspendCatching { renderFullPage(pages[idx]) }
             }
         }
     }
 
     suspend fun renderThumbnail(page: NotebookPage, maxEdgePx: Int = 340): Bitmap? =
-        withContext(Dispatchers.IO) {
+        withContext(decodeDispatcher) {
             when (page.kind) {
                 PageKind.BLANK_RULED -> null
                 PageKind.TEMPLATE_PAGE -> {
@@ -181,17 +191,21 @@ class PageBitmapCache(private val store: NotebookStore) {
                     thumbCache.get(key)?.let { if (!it.isRecycled) return@withContext it }
                     rendererMutex.withLock {
                         val renderer = getOrOpenRendererLocked(asset) ?: return@withContext null
-                        val safeIdx = page.sourcePageIndex.coerceIn(0, (renderer.pageCount - 1).coerceAtLeast(0))
+                        if (renderer.pageCount <= 0) return@withContext null
+                        val safeIdx = page.sourcePageIndex.coerceIn(0, renderer.pageCount - 1)
                         renderer.openPage(safeIdx).use { pdfPage ->
                             val w = pdfPage.width.coerceAtLeast(1)
                             val h = pdfPage.height.coerceAtLeast(1)
                             val scale = min(maxEdgePx.toFloat() / w, maxEdgePx.toFloat() / h)
                                 .coerceIn(0.15f, 1.0f)
-                            val bmp = Bitmap.createBitmap(
-                                (w * scale).toInt().coerceAtLeast(1),
-                                (h * scale).toInt().coerceAtLeast(1),
-                                Bitmap.Config.ARGB_8888,
-                            )
+                            val outW = (w * scale).toInt().coerceIn(1, 640)
+                            val outH = (h * scale).toInt().coerceIn(1, 640)
+                            val bmp = try {
+                                Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+                            } catch (_: OutOfMemoryError) {
+                                thumbCache.evictAll()
+                                return@withContext null
+                            }
                             bmp.eraseColor(Color.WHITE)
                             pdfPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                             thumbCache.put(key, bmp)
@@ -207,14 +221,16 @@ class PageBitmapCache(private val store: NotebookStore) {
      * (API 35+) native PdfRenderer.Page.getTextContents() with zero external
      * libraries. Returns "" on older Android versions or scanned image-only PDFs.
      */
-    suspend fun extractPdfPageText(page: NotebookPage): String = withContext(Dispatchers.IO) {
+    suspend fun extractPdfPageText(page: NotebookPage): String = withContext(decodeDispatcher) {
         if (page.kind != PageKind.PDF_PAGE) return@withContext ""
         val assetName = page.sourceAssetName ?: return@withContext ""
         if (Build.VERSION.SDK_INT < 35) return@withContext ""
         rendererMutex.withLock {
-            runCatching {
-                val renderer = getOrOpenRendererLocked(assetName) ?: return@withLock ""
-                if (page.sourcePageIndex !in 0 until renderer.pageCount) return@withLock ""
+            runSuspendCatching {
+                val renderer = getOrOpenRendererLocked(assetName) ?: return@runSuspendCatching ""
+                if (renderer.pageCount <= 0 || page.sourcePageIndex !in 0 until renderer.pageCount) {
+                    return@runSuspendCatching ""
+                }
                 renderer.openPage(page.sourcePageIndex).use { pdfPage ->
                     val blocks = pdfPage.getTextContents()
                     blocks
@@ -231,7 +247,7 @@ class PageBitmapCache(private val store: NotebookStore) {
         mainCache.evictAll()
         thumbCache.evictAll()
         overlayCache.evictAll()
-        CoroutineScope(Dispatchers.IO).launch {
+        cleanupScope.launch {
             rendererMutex.withLock {
                 openRenderers.values.forEach { (pfd, renderer) ->
                     runCatching { renderer.close() }

@@ -507,10 +507,11 @@ private fun PageThumbnailCard(
                     .fillMaxSize()
                     .background(Color.White),
             ) {
-                val bmp = thumbnail
+                val bmp = thumbnail?.takeIf { !it.isRecycled }
                 if (bmp != null) {
+                    val imgBmp = remember(bmp) { bmp.asImageBitmap() }
                     Image(
-                        bitmap = bmp.asImageBitmap(),
+                        bitmap = imgBmp,
                         contentDescription = "Page $pageNumber thumbnail",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier

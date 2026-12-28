@@ -113,7 +113,7 @@ data class PenSettings(
                 tipSharpness = tipSharpness,
             )
             )
-        val restored = savedCurrent[target] ?: defaultPresets()[target]!!
+        val restored = savedCurrent[target] ?: defaultPresets()[target] ?: PenKindPreset()
         return copy(
             brushKind = target,
             thickness = restored.thickness,
@@ -267,3 +267,16 @@ data class DriveSyncUiState(
     val statusMessage: String = "Connect Google Drive to auto-sync every 5 min",
     val lastError: String? = null,
 )
+
+
+/**
+ * Coroutine-safe alternative to runCatching that always re-throws CancellationException
+ * so structured concurrency is never broken when leaving a screen or switching tabs.
+ */
+inline fun <T> runSuspendCatching(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (ce: kotlinx.coroutines.CancellationException) {
+    throw ce
+} catch (t: Throwable) {
+    Result.failure(t)
+}

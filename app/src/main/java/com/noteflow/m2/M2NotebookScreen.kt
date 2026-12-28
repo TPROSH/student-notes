@@ -531,7 +531,7 @@ fun M2NotebookScreen(
         if (anyUpdated) graphRefreshNonce++
     }
 
-    val activePage = manifest.pages.getOrElse(manifest.activePageIndex) { manifest.pages.first() }
+    val activePage = manifest.pages.getOrElse(manifest.activePageIndex) { manifest.pages.firstOrNull() ?: NotebookPage(id = "fallback_page", kind = PageKind.BLANK_RULED, label = "Page 1") }
     val activePageStrokes = strokesByPage[activePage.id].orEmpty()
     val activePageOverlays = overlaysByPage[activePage.id] ?: PageOverlayData()
 
@@ -1321,7 +1321,7 @@ fun M2NotebookScreen(
                                         if (!isFrameLocked) {
                                             val zoom = event.calculateZoom()
                                             val pan = event.calculatePan()
-                                            if (zoom != 1f || pan != Offset.Zero) {
+                                            if (zoom.isFinite() && zoom > 0f && pan.x.isFinite() && pan.y.isFinite() && (zoom != 1f || pan != Offset.Zero)) {
                                                 val nextScale = (targetScale * zoom).coerceIn(1f, 4f)
                                                 targetScale = nextScale
                                                 panOffset = clampPan(panOffset + pan, nextScale)
@@ -1406,8 +1406,9 @@ fun M2NotebookScreen(
                         // Layer 0: Page Background (PDF / Image Page / True Black or White Ruled Paper)
                         val bmp = renderedPage?.bitmap
                         if (bmp != null && !bmp.isRecycled) {
+                            val pageImgBmp = remember(bmp) { bmp.asImageBitmap() }
                             Image(
-                                bitmap = bmp.asImageBitmap(),
+                                bitmap = pageImgBmp,
                                 contentDescription = "Page ${manifest.activePageIndex + 1}",
                                 contentScale = ContentScale.Fit,
                                 colorFilter = if (manifest.darkMode && manifest.invertPdfInDarkMode) {
@@ -1444,12 +1445,13 @@ fun M2NotebookScreen(
                             .forEach { img ->
                                 val isSel = selectedImageId == img.id
                                 overlayBitmaps[img.assetName]?.takeIf { !it.isRecycled }?.let { ovBmp ->
-                                    val leftPx = (img.centerX - img.width / 2f).roundToInt()
-                                    val topPx = (img.centerY - img.height / 2f).roundToInt()
-                                    val wDp = with(density) { img.width.toDp() }
-                                    val hDp = with(density) { img.height.toDp() }
+                                    val leftPx = (img.centerX - img.width / 2f).takeIf { it.isFinite() }?.roundToInt() ?: 0
+                                    val topPx = (img.centerY - img.height / 2f).takeIf { it.isFinite() }?.roundToInt() ?: 0
+                                    val wDp = with(density) { img.width.coerceIn(24f, 4000f).toDp() }
+                                    val hDp = with(density) { img.height.coerceIn(24f, 4000f).toDp() }
+                                    val embImgBmp = remember(ovBmp) { ovBmp.asImageBitmap() }
                                     Image(
-                                        bitmap = ovBmp.asImageBitmap(),
+                                        bitmap = embImgBmp,
                                         contentDescription = "Embedded background image",
                                         contentScale = ContentScale.FillBounds,
                                         modifier = Modifier
@@ -1658,10 +1660,11 @@ fun M2NotebookScreen(
                             .forEach { img ->
                                 val isSelected = selectedImageId == img.id
                                 overlayBitmaps[img.assetName]?.takeIf { !it.isRecycled }?.let { ovBmp ->
-                                    val leftPx = (img.centerX - img.width / 2f).roundToInt()
-                                    val topPx = (img.centerY - img.height / 2f).roundToInt()
-                                    val wDp = with(density) { img.width.toDp() }
-                                    val hDp = with(density) { img.height.toDp() }
+                                    val leftPx = (img.centerX - img.width / 2f).takeIf { it.isFinite() }?.roundToInt() ?: 0
+                                    val topPx = (img.centerY - img.height / 2f).takeIf { it.isFinite() }?.roundToInt() ?: 0
+                                    val wDp = with(density) { img.width.coerceIn(24f, 4000f).toDp() }
+                                    val hDp = with(density) { img.height.coerceIn(24f, 4000f).toDp() }
+                                    val fltImgBmp = remember(ovBmp) { ovBmp.asImageBitmap() }
 
                                     Box(
                                         modifier = Modifier
@@ -1674,7 +1677,7 @@ fun M2NotebookScreen(
                                             .zIndex(if (isSelected) 5f else 1f),
                                     ) {
                                         Image(
-                                            bitmap = ovBmp.asImageBitmap(),
+                                            bitmap = fltImgBmp,
                                             contentDescription = "Page image",
                                             contentScale = ContentScale.FillBounds,
                                             modifier = Modifier.fillMaxSize(),
@@ -2256,8 +2259,8 @@ fun M2NotebookScreen(
 
                                                                         // Interactive Move / Resize / Rotate Box for Lasso-Selected Strokes & Shapes
                                     selectionBounds?.let { bounds ->
-                                        val leftPx = bounds.left.roundToInt()
-                                        val topPx = bounds.top.roundToInt()
+                                        val leftPx = bounds.left.takeIf { it.isFinite() }?.roundToInt() ?: 0
+                                        val topPx = bounds.top.takeIf { it.isFinite() }?.roundToInt() ?: 0
                                         val wDp = with(density) { bounds.width.coerceAtLeast(48f).toDp() }
                                         val hDp = with(density) { bounds.height.coerceAtLeast(48f).toDp() }
 

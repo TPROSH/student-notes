@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -184,23 +185,28 @@ fun SharedGridSpectrumColorPicker(
                 onColorSelected(AndroidColor.HSVToColor(floatArrayOf(hue, sat, value)))
             }
 
+            val latestHue by rememberUpdatedState(hue)
+            val latestSat by rememberUpdatedState(sat)
+            val latestVal by rememberUpdatedState(value)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(130.dp)
                     .clip(SquircleShape(14.dp))
-                    .pointerInput(hue) {
+                    .pointerInput(Unit) {
                         detectTapGestures { offset ->
+                            if (size.width <= 0 || size.height <= 0) return@detectTapGestures
                             val s = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
                             val v = (1f - offset.y / size.height.toFloat()).coerceIn(0f, 1f)
-                            emitHsv(hue, s, v)
+                            if (s.isFinite() && v.isFinite()) emitHsv(latestHue, s, v)
                         }
                     }
-                    .pointerInput(hue) {
+                    .pointerInput(Unit) {
                         detectDragGestures { change, _ ->
+                            if (size.width <= 0 || size.height <= 0) return@detectDragGestures
                             val s = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
                             val v = (1f - change.position.y / size.height.toFloat()).coerceIn(0f, 1f)
-                            emitHsv(hue, s, v)
+                            if (s.isFinite() && v.isFinite()) emitHsv(latestHue, s, v)
                             change.consume()
                         }
                     },
@@ -228,16 +234,18 @@ fun SharedGridSpectrumColorPicker(
                     .fillMaxWidth()
                     .height(24.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .pointerInput(sat, value) {
+                    .pointerInput(Unit) {
                         detectTapGestures { offset ->
+                            if (size.width <= 0) return@detectTapGestures
                             val h = (offset.x / size.width.toFloat()).coerceIn(0f, 1f) * 360f
-                            emitHsv(h, sat, value)
+                            if (h.isFinite()) emitHsv(h, latestSat, latestVal)
                         }
                     }
-                    .pointerInput(sat, value) {
+                    .pointerInput(Unit) {
                         detectDragGestures { change, _ ->
+                            if (size.width <= 0) return@detectDragGestures
                             val h = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f) * 360f
-                            emitHsv(h, sat, value)
+                            if (h.isFinite()) emitHsv(h, latestSat, latestVal)
                             change.consume()
                         }
                     },

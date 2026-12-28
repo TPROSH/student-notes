@@ -355,6 +355,7 @@ class NotebookStore(
             if (!rootDir.exists() && rollbackDir.exists()) {
                 rollbackDir.renameTo(rootDir)
             }
+            if (t is kotlinx.coroutines.CancellationException) throw t
             throw t
         }
     }
