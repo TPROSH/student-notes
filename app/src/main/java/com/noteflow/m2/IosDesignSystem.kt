@@ -43,6 +43,25 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.min
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 
 /**
  * Apple HIG / GoodNotes 6 inspired native design system for 144Hz tablets.
@@ -223,11 +242,11 @@ fun IosHorizontalHairline(
 }
 
 fun performIosTick(view: View) {
-    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
 }
 
 fun performIosConfirm(view: View) {
-    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    runCatching { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
 }
 
 /**
@@ -524,5 +543,118 @@ fun QuickColorDot(
                 .background(Color(colorArgb), CircleShape)
                 .border(0.5.dp, Color.Black.copy(alpha = 0.22f), CircleShape),
         )
+    }
+}
+
+
+/**
+ * Shared GoodNotes-style Open-Notebooks Quick-Tab Bar.
+ * Displayed across the Writing Canvas, All Pages overview, and Documents Library
+ * so the user can jump between up to 5 open notebooks in 1 tap from anywhere.
+ */
+@Composable
+fun OpenNotebookTabBar(
+    openTabs: List<LibraryNotebookEntry>,
+    activeNotebookId: String?,
+    darkMode: Boolean,
+    onSelectTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
+    onAddClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    if (openTabs.isEmpty()) return
+    LazyRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        contentPadding = PaddingValues(end = 8.dp),
+    ) {
+        items(openTabs, key = { it.id }) { tab ->
+            val isActive = tab.id == activeNotebookId
+            val pillBg = when {
+                isActive && darkMode -> Color(0xFF1F3B68)
+                isActive -> Color(0xFFD6E8FF)
+                darkMode -> Color(0xFF1F2229)
+                else -> Color(0xFFF2F4F8)
+            }
+            val pillBorder = when {
+                isActive && darkMode -> Color(0xFF4C8DF6)
+                isActive -> Color(0xFF2B6CB0)
+                darkMode -> Color(0xFF343A46)
+                else -> Color(0xFFD5DCE6)
+            }
+            val textColor = when {
+                isActive && darkMode -> Color.White
+                isActive -> Color(0xFF0E2A4D)
+                darkMode -> Color(0xFFD0D5DF)
+                else -> Color(0xFF334155)
+            }
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = pillBg,
+                border = androidx.compose.foundation.BorderStroke(1.dp, pillBorder),
+                shadowElevation = if (isActive) 2.dp else 0.dp,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clickable { onSelectTab(tab.id) }
+                        .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = tab.title.ifBlank { "Untitled" },
+                        color = textColor,
+                        fontSize = 12.sp,
+                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 156.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .clickable { onCloseTab(tab.id) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close tab",
+                            tint = textColor.copy(alpha = 0.72f),
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+            }
+        }
+        if (onAddClick != null) {
+            item(key = "add_tab_btn") {
+                Surface(
+                    shape = CircleShape,
+                    color = if (darkMode) Color(0xFF1F2229) else Color(0xFFF2F4F8),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (darkMode) Color(0xFF343A46) else Color(0xFFD5DCE6),
+                    ),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clickable { onAddClick() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Library / New tab",
+                            tint = if (darkMode) Color(0xFFD0D5DF) else Color(0xFF334155),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
     }
 }

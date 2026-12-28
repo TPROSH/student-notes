@@ -141,6 +141,47 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
          * and regular English plurals (transformers -> transformer, equations -> equation)
          * so equivalent concepts merge into one node.
          */
+        private val GENERIC_PAGE_TITLE_REGEX = Regex(
+            "^(pdf\s*p\.?\s*\d+|page\s*\d+|p\.?\s*\d+|ruled\s*page|blank\s*page|grid\s*page|dot\s*page)$",
+            RegexOption.IGNORE_CASE,
+        )
+        private val ACRONYM_REGEX = Regex("\b([A-Z][A-Z0-9]{2,7}|[A-Z]{2,4}[a-z][A-Za-z0-9]{1,8}|[A-Z][a-z]+[A-Z][A-Za-z0-9]{1,12})\b")
+        private val TITLE_PHRASE_REGEX = Regex("\b([A-Z][a-z]{2,15}(?:\s+(?:of|and|for|in|vs\.?|to)?\s*[A-Z][a-z0-9]{2,15}){1,2})\b")
+        private val INLINE_EQ_REGEX = Regex("([A-Za-z][A-Za-z0-9_]{0,8}\s*=\s*[^\n.,;]{2,42})")
+        private val ACRONYM_STOP = setOf(
+            "PDF", "THE", "AND", "FOR", "WITH", "FROM", "THIS", "THAT", "NOT", "ARE",
+            "YOU", "YOUR", "ALL", "CAN", "WILL", "BUT", "HOW", "WHY", "WHAT", "WHEN",
+            "WHERE", "WHO", "NEW", "OLD", "ONE", "TWO", "THREE", "STEP", "PART", "DAY",
+            "DAYS", "HRS", "MIN", "MINS", "SEC", "SECS", "PAGE", "CHAPTER", "START",
+            "END", "NOTE", "NOTES", "TIP", "TIPS", "KEY", "CORE", "PRO", "FREE",
+            "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+            "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN", "LPA", "INR", "USD",
+        )
+        private val PHRASE_STOP = setOf(
+            "Quick Jump", "Interactive Contents", "Table of Contents", "Read More",
+            "Tap Any Chapter", "Action Blueprint", "Study Guide", "Cheat Sheet",
+            "Published Dec", "Verified Dec", "All Rights Reserved", "Page Number",
+        )
+
+        fun isGenericPageTitle(title: String): Boolean {
+            val t = title.trim()
+            return t.isEmpty() || GENERIC_PAGE_TITLE_REGEX.matches(t)
+        }
+
+        fun extractSmartPdfHeading(rawText: String, fallback: String): String {
+            val lines = rawText.lines().map { it.trim() }.filter { it.length in 5..72 }
+            val candidate = lines.firstOrNull { line ->
+                val letters = line.count { it.isLetter() }
+                val digits = line.count { it.isDigit() }
+                letters >= 5 && letters > digits && !isGenericPageTitle(line) &&
+                    !line.startsWith("http", ignoreCase = true) &&
+                    !line.contains("©") &&
+                    !line.startsWith("Published ", ignoreCase = true) &&
+                    !line.startsWith("Designed with", ignoreCase = true)
+            }
+            return candidate?.take(34)?.trim() ?: fallback
+        }
+
         fun canonicalSlug(raw: String): String {
             var s = raw.trim()
                 .lowercase(Locale.US)
@@ -422,6 +463,142 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
                             validFromMs = now,
                         )
                     }
+                }
+            }
+
+            // 5. Automatic PDF & prose concept/acronym/equation extraction (zero handwriting or #tags required)
+            val fullText = record.recognizedText.trim()
+            if (fullText.length >= 24) {
+                val extractedConcepts = linkedMapOf<String, String>() // slug -> display label
+
+                // 5a. Technical acronyms & camel-case engineering terms (RAG, LLM, MCP, LoRA, LangGraph, MOSFET, KVL...)
+                val acronymCounts = linkedMapOf<String, Int>()
+                ACRONYM_REGEX.findAll(fullText).forEach { m ->
+                    val token = m.groupValues[1].trim()
+                    val upper = token.uppercase(Locale.US)
+                    if (upper !in ACRONYM_STOP && token.length in 3..18 && token.any { it.isLetter() }) {
+                        acronymCounts[token] = (acronymCounts[token] ?: 0) + 1
+                    }
+                }
+                acronymCounts.entries
+                    .sortedByDescending { it.value }
+                    .take(5)
+                    .forEach { (token, _) ->
+                        val slug = canonicalSlug(token)
+                        if (slug.length >= 2 && slug !in STOP_WORDS) {
+                            extractedConcepts.putIfAbsent(slug, token.take(24))
+                        }
+                    }
+
+                // 5b. Multi-word Title-Case technical keyphrases (Hybrid RAG, Production AI Stack, Induction Motor...)
+                val phraseCounts = linkedMapOf<String, Int>()
+                TITLE_PHRASE_REGEX.findAll(fullText).forEach { m ->
+                    val phrase = m.groupValues[1].replace(Regex("\s+"), " ").trim()
+                    if (phrase.length in 6..32 && phrase !in PHRASE_STOP &&
+                        !isGenericPageTitle(phrase)
+                    ) {
+                        phraseCounts[phrase] = (phraseCounts[phrase] ?: 0) + 1
+                    }
+                }
+                phraseCounts.entries
+                    .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenByDescending { it.key.length })
+                    .take(5)
+                    .forEach { (phrase, _) ->
+                        val slug = canonicalSlug(phrase)
+                        if (slug.length >= 4 && slug !in STOP_WORDS) {
+                            extractedConcepts.putIfAbsent(slug, phrase.take(26))
+                        }
+                    }
+
+                val cappedConcepts = extractedConcepts.entries.take(7).toList()
+                val conceptIds = mutableListOf<String>()
+                cappedConcepts.forEach { (slug, displayLabel) ->
+                    val conceptId = "concept:$slug"
+                    conceptIds += conceptId
+                    nodesToUpsert += KrgNodeRecord(
+                        id = conceptId,
+                        label = displayLabel,
+                        type = KrgNodeType.CONCEPT,
+                        aliases = listOf(displayLabel.lowercase(Locale.US)),
+                        summary = "Key concept from ${record.title.ifBlank { "Page ${record.pageNumber}" }}",
+                        sourceNoteId = notebookId,
+                        sourcePageId = record.pageId,
+                        updatedAtMs = now,
+                        confidence = 0.86f,
+                        validFromMs = now,
+                    )
+                    edgesToUpsert += KrgEdgeRecord(
+                        id = "edge:$noteNodeId:MENTIONED_IN:$conceptId",
+                        sourceNodeId = noteNodeId,
+                        targetNodeId = conceptId,
+                        relationType = KrgRelationType.MENTIONED_IN,
+                        weight = 0.78f,
+                        evidenceSnippet = displayLabel,
+                        updatedAtMs = now,
+                        confidence = 0.86f,
+                        validFromMs = now,
+                    )
+                }
+
+                // Link top co-occurring concepts on the same page (capped at 4 strongest pairs to prevent clutter)
+                var coPairs = 0
+                for (i in 0 until conceptIds.size.coerceAtMost(4)) {
+                    for (j in (i + 1) until conceptIds.size.coerceAtMost(4)) {
+                        if (coPairs >= 4) break
+                        val a = conceptIds[i]
+                        val b = conceptIds[j]
+                        edgesToUpsert += KrgEdgeRecord(
+                            id = "edge:$a:RELATES_TO:$b",
+                            sourceNodeId = a,
+                            targetNodeId = b,
+                            relationType = KrgRelationType.RELATES_TO,
+                            weight = 0.65f,
+                            evidenceSnippet = "Co-occurs on ${record.title.ifBlank { "Page ${record.pageNumber}" }}",
+                            updatedAtMs = now,
+                            confidence = 0.78f,
+                            validFromMs = now,
+                        )
+                        coPairs++
+                    }
+                }
+
+                // 5c. Inline equations in PDF/typed text (e.g. V = IR, Score = alpha * BM25 + ...)
+                if (record.latexEquations.isBlank()) {
+                    INLINE_EQ_REGEX.findAll(fullText)
+                        .map { it.groupValues[1].trim() }
+                        .filter { eq ->
+                            eq.length in 5..44 &&
+                                (eq.any { it in "+-*/^()" } || eq.any { it.isDigit() }) &&
+                                !eq.contains("http", ignoreCase = true)
+                        }
+                        .distinct()
+                        .take(3)
+                        .forEach { eq ->
+                            val slug = canonicalSlug(eq).ifBlank { eq.hashCode().toUInt().toString(16) }
+                            val formulaId = "formula:$slug"
+                            nodesToUpsert += KrgNodeRecord(
+                                id = formulaId,
+                                label = eq.take(24),
+                                type = KrgNodeType.FORMULA,
+                                summary = eq,
+                                sourceNoteId = notebookId,
+                                sourcePageId = record.pageId,
+                                updatedAtMs = now,
+                                confidence = 0.82f,
+                                validFromMs = now,
+                            )
+                            edgesToUpsert += KrgEdgeRecord(
+                                id = "edge:$formulaId:DERIVED_FROM:$noteNodeId",
+                                sourceNodeId = formulaId,
+                                targetNodeId = noteNodeId,
+                                relationType = KrgRelationType.DERIVED_FROM,
+                                weight = 0.85f,
+                                evidenceSnippet = eq.take(70),
+                                updatedAtMs = now,
+                                confidence = 0.82f,
+                                validFromMs = now,
+                            )
+                        }
                 }
             }
 

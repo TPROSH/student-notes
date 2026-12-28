@@ -166,30 +166,48 @@ object KnowledgeGraphEngine {
             }
         }
 
-        val vectors = pageNodes.associate { (_, rec) ->
-            val combined = "${rec.title} ${rec.recognizedText} ${rec.latexEquations} ${rec.tags.joinToString(" ")}"
-            rec.pageId to buildTermVector(combined)
+        // Strip generic boilerplate titles ("PDF p.1", "Page 2") so empty pages never form a fake K_N clique
+        val substantiveContent = pageNodes.associate { (_, rec) ->
+            val cleanTitle = if (KnowledgeGraphStore.isGenericPageTitle(rec.title)) "" else rec.title
+            val combined = "$cleanTitle ${rec.recognizedText} ${rec.latexEquations} ${rec.tags.joinToString(" ")}".trim()
+            rec.pageId to combined
         }
-        val denseVectors = pageNodes.associate { (_, rec) ->
-            val combined = "${rec.title} ${rec.recognizedText} ${rec.latexEquations} ${rec.tags.joinToString(" ")}"
-            rec.pageId to OfflineSemanticEmbedder.embed(combined)
+        val vectors = substantiveContent.mapValues { (_, text) ->
+            if (text.length >= 24) buildTermVector(text) else emptyMap()
         }
+        val denseVectors = substantiveContent.mapValues { (_, text) ->
+            if (text.length >= 24) OfflineSemanticEmbedder.embed(text) else FloatArray(0)
+        }
+        // Top-K k-NN sparsification (k = 3, sim >= 0.28f) prevents hairball cliques on multi-page PDFs
+        val candidateNeighbors = HashMap<String, MutableList<Pair<String, Float>>>()
         for (i in pageNodes.indices) {
+            val idA = pageNodes[i].second.pageId
+            if ((substantiveContent[idA]?.length ?: 0) < 24) continue
             for (j in (i + 1) until pageNodes.size) {
-                val idA = pageNodes[i].second.pageId
                 val idB = pageNodes[j].second.pageId
+                if ((substantiveContent[idB]?.length ?: 0) < 24) continue
                 val lexSim = cosineSimilarity(vectors[idA].orEmpty(), vectors[idB].orEmpty())
                 val denseSim = OfflineSemanticEmbedder.cosine(
                     denseVectors[idA] ?: FloatArray(0),
                     denseVectors[idB] ?: FloatArray(0),
                 ).coerceAtLeast(0f)
                 val sim = (0.55f * denseSim + 0.45f * lexSim).coerceIn(0f, 1f)
-                if (sim >= 0.16f) {
+                if (sim >= 0.28f) {
+                    candidateNeighbors.getOrPut(idA) { mutableListOf() }.add(idB to sim)
+                    candidateNeighbors.getOrPut(idB) { mutableListOf() }.add(idA to sim)
+                }
+            }
+        }
+        val keptSemanticPairs = HashSet<String>()
+        candidateNeighbors.forEach { (idA, neighbors) ->
+            neighbors.sortedByDescending { it.second }.take(3).forEach { (idB, sim) ->
+                val pairKey = if (idA < idB) "$idA|$idB" else "$idB|$idA"
+                if (keptSemanticPairs.add(pairKey)) {
                     edges += KnowledgeEdge(
                         fromId = "page:$idA",
                         toId = "page:$idB",
                         kind = GraphEdgeKind.SEMANTIC,
-                        weight = sim.coerceIn(0.16f, 1f),
+                        weight = sim.coerceIn(0.28f, 1f),
                         relationLabel = "SEMANTIC ${(sim * 100).toInt()}%",
                     )
                 }
@@ -352,9 +370,10 @@ object KnowledgeGraphEngine {
             rank = next
             next = tmp
         }
-        val maxR = rank.maxOrNull()?.coerceAtLeast(1e-6f) ?: 1f
+        val maxR = rank.maxOrNull() ?: 1f
         val minR = rank.minOrNull() ?: 0f
-        val span = (maxR - minR).coerceAtLeast(1e-6f)
+        val span = maxR - minR
+        if (span < 1e-5f) return FloatArray(n) { 0.5f }
         return FloatArray(n) { i -> ((rank[i] - minR) / span).coerceIn(0f, 1f) }
     }
 
@@ -501,6 +520,10 @@ object KnowledgeGraphEngine {
             }
         }
 
-        return nodes.mapIndexed { i, node -> node.copy(x = xs[i], y = ys[i]) }
+        return nodes.mapIndexed { i, node ->
+            val safeX = if (xs[i].isFinite()) xs[i] else 0f
+            val safeY = if (ys[i].isFinite()) ys[i] else 0f
+            node.copy(x = safeX, y = safeY)
+        }
     }
 }

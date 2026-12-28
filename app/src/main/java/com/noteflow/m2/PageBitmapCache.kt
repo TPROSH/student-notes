@@ -202,6 +202,32 @@ class PageBitmapCache(private val store: NotebookStore) {
             }
         }
 
+    /**
+     * Extracts embedded selectable text from a PDF page using Android 15/16
+     * (API 35+) native PdfRenderer.Page.getTextContents() with zero external
+     * libraries. Returns "" on older Android versions or scanned image-only PDFs.
+     */
+    suspend fun extractPdfPageText(page: NotebookPage): String = withContext(Dispatchers.IO) {
+        if (page.kind != PageKind.PDF_PAGE) return@withContext ""
+        val assetName = page.assetName ?: return@withContext ""
+        if (Build.VERSION.SDK_INT < 35) return@withContext ""
+        rendererMutex.withLock {
+            runCatching {
+                val renderer = getOrOpenRendererLocked(assetName) ?: return@withLock ""
+                if (page.pdfPageIndex !in 0 until renderer.pageCount) return@withLock ""
+                renderer.openPage(page.pdfPageIndex).use { pdfPage ->
+                    val blocks = pdfPage.getTextContents()
+                    blocks
+                        .mapNotNull { it.text?.trim() }
+                        .filter { it.isNotEmpty() }
+                        .joinToString("
+")
+                        .take(12000)
+                }
+            }.getOrDefault("")
+        }
+    }
+
     fun closeAll() {
         mainCache.evictAll()
         thumbCache.evictAll()

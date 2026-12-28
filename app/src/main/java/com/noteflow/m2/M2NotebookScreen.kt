@@ -407,9 +407,18 @@ fun M2NotebookScreen(
         pageStrokes: List<Stroke>,
         pageOv: PageOverlayData,
     ): Boolean = withContext(Dispatchers.IO) {
-        if (pageStrokes.isEmpty() && pageOv.textItems.isEmpty() && pageOv.shapes.isEmpty()) return@withContext false
+        val isPdf = page.kind == PageKind.PDF_PAGE
+        if (!isPdf && pageStrokes.isEmpty() && pageOv.textItems.isEmpty() && pageOv.shapes.isEmpty()) {
+            return@withContext false
+        }
         runCatching {
             val existing = searchDb.getPage(page.id)
+            val pdfText = if (isPdf) {
+                runCatching { bitmapCache.extractPdfPageText(page) }.getOrDefault("")
+            } else ""
+            if (isPdf && pdfText.isBlank() && pageStrokes.isEmpty() && pageOv.textItems.isEmpty() && pageOv.shapes.isEmpty()) {
+                return@withContext false
+            }
             val scan = ocrEngine.analyzePageInk(pageStrokes, pageOv.shapes)
             val inkOcrText = if (pageStrokes.isNotEmpty()) {
                 runCatching { ocrEngine.recognizeHandwriting(pageStrokes, allowDownload = false).bestText }.getOrDefault("")
@@ -417,24 +426,31 @@ fun M2NotebookScreen(
             val overlayText = pageOv.textItems.joinToString("\n") { it.text }.trim()
             val overlayLatex = pageOv.textItems.mapNotNull { it.latexSource.takeIf { s -> s.isNotBlank() } }.joinToString("\n").trim()
             val mergedText = listOfNotNull(
+                pdfText.takeIf { it.isNotBlank() },
                 overlayText.takeIf { it.isNotBlank() },
                 inkOcrText.takeIf { it.isNotBlank() },
                 existing?.recognizedText?.takeIf { it.isNotBlank() && !it.startsWith("Detected ") },
-                scan.summaryText.takeIf { overlayText.isBlank() && inkOcrText.isBlank() && existing?.recognizedText.isNullOrBlank() },
+                scan.summaryText.takeIf { pdfText.isBlank() && overlayText.isBlank() && inkOcrText.isBlank() && existing?.recognizedText.isNullOrBlank() },
             ).distinct().joinToString("\n")
             val mergedLatex = listOfNotNull(
                 overlayLatex.takeIf { it.isNotBlank() },
                 existing?.latexEquations?.takeIf { it.isNotBlank() },
                 scan.latexCandidate.takeIf { overlayLatex.isBlank() && existing?.latexEquations.isNullOrBlank() },
             ).distinct().joinToString("\n")
-            val tagSource = "${page.label}\n$mergedText"
+            val rawTitle = existing?.title?.ifBlank { page.label } ?: page.label
+            val smartTitle = if (isPdf && pdfText.isNotBlank() && KnowledgeGraphStore.isGenericPageTitle(rawTitle)) {
+                KnowledgeGraphStore.extractSmartPdfHeading(pdfText, rawTitle)
+            } else {
+                rawTitle
+            }
+            val tagSource = "$smartTitle\n$mergedText"
             val tags = (existing?.tags.orEmpty() + OfflineOcrEngine.extractTags(tagSource)).distinct()
             val links = (existing?.backlinks.orEmpty() + OfflineOcrEngine.extractBacklinks(tagSource)).distinct()
             searchDb.upsertPage(
                 PageIndexRecord(
                     pageId = page.id,
                     pageNumber = pageIndex + 1,
-                    title = existing?.title?.ifBlank { page.label } ?: page.label,
+                    title = smartTitle,
                     recognizedText = mergedText,
                     latexEquations = mergedLatex,
                     tags = tags,
@@ -452,15 +468,17 @@ fun M2NotebookScreen(
         runCatching { ocrEngine.ensureOfflineInkModelDownloaded() }
     }
 
-    // Automatic full-notebook background Knowledge Graph scan on launch
+    // Automatic full-notebook background Knowledge Graph scan on launch (including un-extracted PDF pages)
     LaunchedEffect(isInitialized) {
         if (!isInitialized) return@LaunchedEffect
         var anyIndexed = false
         val pagesSnapshot = manifest.pages
         withContext(Dispatchers.IO) {
-            val existingIds = runCatching { searchDb.getAllPages().map { it.pageId }.toSet() }.getOrDefault(emptySet())
+            val existingById = runCatching { searchDb.getAllPages().associateBy { it.pageId } }.getOrDefault(emptyMap())
             pagesSnapshot.forEachIndexed { idx, page ->
-                if (page.id !in existingIds) {
+                val existingRec = existingById[page.id]
+                val needsPdfReindex = page.kind == PageKind.PDF_PAGE && (existingRec == null || existingRec.recognizedText.isBlank())
+                if (existingRec == null || needsPdfReindex) {
                     val st = strokesByPage[page.id] ?: runCatching { store.loadPageStrokes(page.id) }.getOrDefault(emptyList())
                     val ov = overlaysByPage[page.id] ?: runCatching { store.loadPageOverlays(page.id) }.getOrDefault(PageOverlayData())
                     if (indexSinglePageForGraph(page, idx, st, ov)) {
@@ -484,15 +502,33 @@ fun M2NotebookScreen(
         }
     }
 
-    // Instant flush-index current page when opening Knowledge Graph
+    // Instant flush-index current page + any blank PDF pages when opening Knowledge Graph
     LaunchedEffect(showKnowledgeGraph) {
         if (!showKnowledgeGraph || !isInitialized) return@LaunchedEffect
-        val page = manifest.pages.getOrNull(manifest.activePageIndex) ?: return@LaunchedEffect
-        val pageStrokes = strokesByPage[page.id].orEmpty()
-        val pageOv = overlaysByPage[page.id] ?: PageOverlayData()
-        if (indexSinglePageForGraph(page, manifest.activePageIndex, pageStrokes, pageOv)) {
-            graphRefreshNonce++
+        var anyUpdated = false
+        val page = manifest.pages.getOrNull(manifest.activePageIndex)
+        if (page != null) {
+            val pageStrokes = strokesByPage[page.id].orEmpty()
+            val pageOv = overlaysByPage[page.id] ?: PageOverlayData()
+            if (indexSinglePageForGraph(page, manifest.activePageIndex, pageStrokes, pageOv)) {
+                anyUpdated = true
+            }
         }
+        val pagesSnapshot = manifest.pages
+        withContext(Dispatchers.IO) {
+            val existingById = runCatching { searchDb.getAllPages().associateBy { it.pageId } }.getOrDefault(emptyMap())
+            pagesSnapshot.forEachIndexed { idx, p ->
+                val ex = existingById[p.id]
+                if (p.kind == PageKind.PDF_PAGE && (ex == null || ex.recognizedText.isBlank())) {
+                    val st = strokesByPage[p.id] ?: runCatching { store.loadPageStrokes(p.id) }.getOrDefault(emptyList())
+                    val ov = overlaysByPage[p.id] ?: runCatching { store.loadPageOverlays(p.id) }.getOrDefault(PageOverlayData())
+                    if (indexSinglePageForGraph(p, idx, st, ov)) {
+                        anyUpdated = true
+                    }
+                }
+            }
+        }
+        if (anyUpdated) graphRefreshNonce++
     }
 
     val activePage = manifest.pages.getOrElse(manifest.activePageIndex) { manifest.pages.first() }
@@ -1230,7 +1266,7 @@ fun M2NotebookScreen(
                         .fillMaxWidth()
                         .clipToBounds()
                         .zIndex(0f)
-                        .onGloballyPositioned { coords -> onCanvasTopYChanged(coords.positionInWindow().y) }
+                        .onGloballyPositioned { coords -> if (coords.isAttached) runCatching { onCanvasTopYChanged(coords.positionInWindow().y) } }
                         .onSizeChanged { newSz -> if (canvasSize != IntSize.Zero && (canvasSize.width > canvasSize.height) != (newSz.width > newSz.height)) { panOffset = Offset.Zero }; canvasSize = newSz }
                         .background(IosColors.desk(manifest.darkMode))
                         // UNIFIED FINGER GESTURE LAYER (PointerEventPass.Initial):
@@ -2832,21 +2868,31 @@ fun M2NotebookScreen(
             // Fits page/screen height in Vertical mode (internal vertical scroll)
             val viewportWidthDp = with(density) { rootViewportSize.width.toDp() }.coerceAtLeast(320.dp)
             val viewportHeightDp = with(density) { rootViewportSize.height.toDp() }.coerceAtLeast(320.dp)
+            val horizontalToolbarScroll = rememberScrollState()
+            val verticalToolbarScroll = rememberScrollState()
+            val latestViewportSize by rememberUpdatedState(rootViewportSize)
+            val latestToolbarPixelSize by rememberUpdatedState(toolbarPixelSize)
+            val latestHasOpenTabs by rememberUpdatedState(openTabs.isNotEmpty())
             Box(
                 modifier = Modifier
                     .statusBarsPadding()
                     .offset {
-                        IntOffset(
-                            toolbarOffset.x.roundToInt(),
-                            toolbarOffset.y.roundToInt(),
-                        )
+                        val safeX = if (toolbarOffset.x.isFinite()) toolbarOffset.x.roundToInt() else 0
+                        val safeY = if (toolbarOffset.y.isFinite()) toolbarOffset.y.roundToInt() else 0
+                        IntOffset(safeX, safeY)
                     }
                     .alpha(chromeAlpha)
                     .zIndex(14f)
                     .onSizeChanged { toolbarPixelSize = it }
                     .onGloballyPositioned { coords ->
-                        val b = coords.boundsInWindow()
-                        onToolbarBoundsChanged(RectF(b.left, b.top, b.right, b.bottom))
+                        if (coords.isAttached) {
+                            runCatching {
+                                val b = coords.boundsInWindow()
+                                if (b.left.isFinite() && b.top.isFinite() && b.right.isFinite() && b.bottom.isFinite()) {
+                                    onToolbarBoundsChanged(RectF(b.left, b.top, b.right, b.bottom))
+                                }
+                            }
+                        }
                     }
                     .then(
                         if (isToolbarVertical) {
@@ -3367,14 +3413,19 @@ fun M2NotebookScreen(
                         IconButton(
                             onClick = {
                                 performIosTick(hostView)
+                                // Dismiss anchored menus/popovers before switching Column <-> Row to prevent window detach crash
+                                showOverflowMenu = false
+                                showToolPopover = false
+                                showZoomPopover = false
                                 val nextVertical = !isToolbarVertical
                                 isToolbarVertical = nextVertical
-                                val topPadPx = with(density) { (if (openTabs.isNotEmpty()) 48.dp else 10.dp).toPx() }
+                                val topPadPx = with(density) { (if (latestHasOpenTabs) 48.dp else 10.dp).toPx() }
                                 val sidePadPx = with(density) { 10.dp.toPx() }
+                                val vw = latestViewportSize.width.toFloat().coerceAtLeast(320f)
                                 if (nextVertical) {
-                                    // Snap cleanly to left edge or keep current X clamped inside viewport
-                                    val maxX = (rootViewportSize.width - with(density) { 74.dp.toPx() }).coerceAtLeast(sidePadPx)
-                                    val targetX = if (toolbarOffset.x > rootViewportSize.width * 0.45f) maxX else sidePadPx
+                                    val maxX = (vw - with(density) { 74.dp.toPx() }).coerceAtLeast(sidePadPx)
+                                    val curX = if (toolbarOffset.x.isFinite()) toolbarOffset.x else sidePadPx
+                                    val targetX = if (curX > vw * 0.45f) maxX else sidePadPx
                                     toolbarOffset = Offset(targetX, topPadPx)
                                 } else {
                                     toolbarOffset = Offset(sidePadPx, topPadPx)
@@ -3397,25 +3448,28 @@ fun M2NotebookScreen(
                                 .size(36.dp)
                                 .clip(SquircleShape(10.dp))
                                 .background(IosColors.nested(manifest.darkMode))
-                                .pointerInput(rootViewportSize, toolbarPixelSize, isToolbarVertical) {
+                                .pointerInput(Unit) {
                                     detectTapGestures(
                                         onDoubleTap = {
                                             performIosConfirm(hostView)
-                                            val topPadPx = with(density) { (if (openTabs.isNotEmpty()) 48.dp else 10.dp).toPx() }
+                                            val topPadPx = with(density) { (if (latestHasOpenTabs) 48.dp else 10.dp).toPx() }
                                             val sidePadPx = with(density) { 10.dp.toPx() }
                                             toolbarOffset = Offset(sidePadPx, topPadPx)
                                         },
                                     )
                                 }
-                                .pointerInput(rootViewportSize, toolbarPixelSize, isToolbarVertical) {
+                                .pointerInput(Unit) {
                                     detectDragGestures { change, dragAmount ->
                                         change.consume()
+                                        if (!dragAmount.x.isFinite() || !dragAmount.y.isFinite()) return@detectDragGestures
                                         val pad = with(density) { 6.dp.toPx() }
-                                        val maxX = (rootViewportSize.width - toolbarPixelSize.width - pad).coerceAtLeast(pad)
-                                        val maxY = (rootViewportSize.height - toolbarPixelSize.height - pad).coerceAtLeast(pad)
+                                        val maxX = (latestViewportSize.width - latestToolbarPixelSize.width - pad).coerceAtLeast(pad)
+                                        val maxY = (latestViewportSize.height - latestToolbarPixelSize.height - pad).coerceAtLeast(pad)
+                                        val baseX = if (toolbarOffset.x.isFinite()) toolbarOffset.x else pad
+                                        val baseY = if (toolbarOffset.y.isFinite()) toolbarOffset.y else pad
                                         toolbarOffset = Offset(
-                                            x = (toolbarOffset.x + dragAmount.x).coerceIn(pad, maxX),
-                                            y = (toolbarOffset.y + dragAmount.y).coerceIn(pad, maxY),
+                                            x = (baseX + dragAmount.x).coerceIn(pad, maxX),
+                                            y = (baseY + dragAmount.y).coerceIn(pad, maxY),
                                         )
                                     }
                                 },
@@ -3433,7 +3487,7 @@ fun M2NotebookScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(verticalToolbarScroll)
                             .padding(horizontal = 6.dp, vertical = 10.dp),
                     ) {
                         renderTaskbarItems()
@@ -3443,7 +3497,7 @@ fun M2NotebookScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier
-                            .horizontalScroll(rememberScrollState())
+                            .horizontalScroll(horizontalToolbarScroll)
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                     ) {
                         renderTaskbarItems()
@@ -3757,6 +3811,19 @@ fun M2NotebookScreen(
                     showKnowledgeGraph = false
                     showFlashcards = true
                 },
+                onRescanNotebook = {
+                    scope.launch {
+                        val pagesSnapshot = manifest.pages
+                        withContext(Dispatchers.IO) {
+                            pagesSnapshot.forEachIndexed { idx, p ->
+                                val st = strokesByPage[p.id] ?: runCatching { store.loadPageStrokes(p.id) }.getOrDefault(emptyList())
+                                val ov = overlaysByPage[p.id] ?: runCatching { store.loadPageOverlays(p.id) }.getOrDefault(PageOverlayData())
+                                indexSinglePageForGraph(p, idx, st, ov)
+                            }
+                        }
+                        graphRefreshNonce++
+                    }
+                },
                 onJumpToPageIndex = { idx ->
                     jumpToPageIndex(idx)
                     showKnowledgeGraph = false
@@ -3826,6 +3893,11 @@ fun M2NotebookScreen(
             PageManagerOverlay(
                 visible = showPageManager,
                 pages = manifest.pages,
+                openTabs = openTabs,
+                activeNotebookId = notebookId,
+                darkMode = manifest.darkMode,
+                onSelectTab = onSelectTab,
+                onCloseTab = onCloseTab,
                 activePageIndex = manifest.activePageIndex,
                 bitmapCache = bitmapCache,
                 insertPlacement = insertPlacement,

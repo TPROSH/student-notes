@@ -94,6 +94,7 @@ fun KnowledgeGraphOverlay(
     refreshNonce: Int,
     notebookId: String = "",
     onOpenFlashcards: () -> Unit = {},
+    onRescanNotebook: () -> Unit = {},
     onJumpToPageIndex: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -295,6 +296,16 @@ fun KnowledgeGraphOverlay(
                     IconButton(
                         onClick = {
                             performIosTick(view)
+                            onRescanNotebook()
+                            localRefresh++
+                        },
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Re-scan Notebook & PDF Text", tint = Color(0xFF93C5FD))
+                    }
+
+                    IconButton(
+                        onClick = {
+                            performIosTick(view)
                             onDismiss()
                         },
                     ) {
@@ -310,8 +321,15 @@ fun KnowledgeGraphOverlay(
                     .onSizeChanged { canvasSize = it }
                     .pointerInput(Unit) {
                         detectTransformGestures { _, gesturePan, gestureZoom, _ ->
-                            zoom = (zoom * gestureZoom).coerceIn(0.40f, 3.2f)
-                            pan += gesturePan
+                            if (gestureZoom.isFinite() && gestureZoom > 0f) {
+                                zoom = (zoom * gestureZoom).coerceIn(0.40f, 3.2f)
+                            }
+                            if (gesturePan.x.isFinite() && gesturePan.y.isFinite()) {
+                                pan = Offset(
+                                    x = (pan.x + gesturePan.x).coerceIn(-2400f, 2400f),
+                                    y = (pan.y + gesturePan.y).coerceIn(-2400f, 2400f),
+                                )
+                            }
                         }
                     }
                     .pointerInput(graph, pan, zoom, canvasSize) {

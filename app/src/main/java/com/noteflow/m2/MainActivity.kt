@@ -65,6 +65,13 @@ class MainActivity : ComponentActivity() {
                 LibraryHomeScreen(
                     libraryManifest = libraryManifest,
                     libraryStore = libraryStore,
+                    openTabs = openTabEntries,
+                    onSelectTab = { tabId ->
+                        activeNotebookId = tabId
+                    },
+                    onCloseTab = { tabId ->
+                        openNotebookIds = openNotebookIds.filterNot { it == tabId }
+                    },
                     onLibraryChanged = { libraryManifest = it },
                     onOpenNotebook = { entry ->
                         activeNotebookId = entry.id

@@ -112,6 +112,11 @@ fun PageManagerOverlay(
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onClose: () -> Unit,
+    openTabs: List<LibraryNotebookEntry> = emptyList(),
+    activeNotebookId: String = "",
+    darkMode: Boolean = false,
+    onSelectTab: (String) -> Unit = {},
+    onCloseTab: (String) -> Unit = {},
 ) {
     var filter by remember { mutableStateOf(PageFilter.ALL) }
     var showFilterMenu by remember { mutableStateOf(false) }
@@ -167,6 +172,18 @@ fun PageManagerOverlay(
                 .statusBarsPadding(),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
+                if (openTabs.isNotEmpty()) {
+                    OpenNotebookTabBar(
+                        openTabs = openTabs,
+                        activeNotebookId = activeNotebookId,
+                        darkMode = darkMode,
+                        onSelectTab = { tabId ->
+                            onClose()
+                            onSelectTab(tabId)
+                        },
+                        onCloseTab = onCloseTab,
+                    )
+                }
                 // Top Bar
                 Surface(tonalElevation = 2.dp, shadowElevation = 2.dp) {
                     Row(

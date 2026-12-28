@@ -127,6 +127,9 @@ import kotlinx.coroutines.withContext
 fun LibraryHomeScreen(
     libraryManifest: LibraryManifest,
     libraryStore: LibraryStore,
+    openTabs: List<LibraryNotebookEntry> = emptyList(),
+    onSelectTab: (String) -> Unit = {},
+    onCloseTab: (String) -> Unit = {},
     onLibraryChanged: (LibraryManifest) -> Unit,
     onOpenNotebook: (LibraryNotebookEntry) -> Unit,
 ) {
@@ -352,6 +355,15 @@ fun LibraryHomeScreen(
                         .background(headerBg)
                         .statusBarsPadding(),
                 ) {
+                    if (openTabs.isNotEmpty()) {
+                        OpenNotebookTabBar(
+                            openTabs = openTabs,
+                            activeNotebookId = null,
+                            darkMode = darkMode,
+                            onSelectTab = onSelectTab,
+                            onCloseTab = onCloseTab,
+                        )
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
