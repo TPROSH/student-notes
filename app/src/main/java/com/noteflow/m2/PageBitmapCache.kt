@@ -209,19 +209,18 @@ class PageBitmapCache(private val store: NotebookStore) {
      */
     suspend fun extractPdfPageText(page: NotebookPage): String = withContext(Dispatchers.IO) {
         if (page.kind != PageKind.PDF_PAGE) return@withContext ""
-        val assetName = page.assetName ?: return@withContext ""
+        val assetName = page.sourceAssetName ?: return@withContext ""
         if (Build.VERSION.SDK_INT < 35) return@withContext ""
         rendererMutex.withLock {
             runCatching {
                 val renderer = getOrOpenRendererLocked(assetName) ?: return@withLock ""
-                if (page.pdfPageIndex !in 0 until renderer.pageCount) return@withLock ""
-                renderer.openPage(page.pdfPageIndex).use { pdfPage ->
+                if (page.sourcePageIndex !in 0 until renderer.pageCount) return@withLock ""
+                renderer.openPage(page.sourcePageIndex).use { pdfPage ->
                     val blocks = pdfPage.getTextContents()
                     blocks
                         .mapNotNull { it.text?.trim() }
                         .filter { it.isNotEmpty() }
-                        .joinToString("
-")
+                        .joinToString("\n")
                         .take(12000)
                 }
             }.getOrDefault("")

@@ -142,12 +142,12 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
          * so equivalent concepts merge into one node.
          */
         private val GENERIC_PAGE_TITLE_REGEX = Regex(
-            "^(pdf\s*p\.?\s*\d+|page\s*\d+|p\.?\s*\d+|ruled\s*page|blank\s*page|grid\s*page|dot\s*page)$",
+            """^(pdf\s*p\.?\s*\d+|page\s*\d+|p\.?\s*\d+|ruled\s*page|blank\s*page|grid\s*page|dot\s*page)$""",
             RegexOption.IGNORE_CASE,
         )
-        private val ACRONYM_REGEX = Regex("\b([A-Z][A-Z0-9]{2,7}|[A-Z]{2,4}[a-z][A-Za-z0-9]{1,8}|[A-Z][a-z]+[A-Z][A-Za-z0-9]{1,12})\b")
-        private val TITLE_PHRASE_REGEX = Regex("\b([A-Z][a-z]{2,15}(?:\s+(?:of|and|for|in|vs\.?|to)?\s*[A-Z][a-z0-9]{2,15}){1,2})\b")
-        private val INLINE_EQ_REGEX = Regex("([A-Za-z][A-Za-z0-9_]{0,8}\s*=\s*[^\n.,;]{2,42})")
+        private val ACRONYM_REGEX = Regex("""\b([A-Z][A-Z0-9]{2,7}|[A-Z]{2,4}[a-z][A-Za-z0-9]{1,8}|[A-Z][a-z]+[A-Z][A-Za-z0-9]{1,12})\b""")
+        private val TITLE_PHRASE_REGEX = Regex("""\b([A-Z][a-z]{2,15}(?:\s+(?:of|and|for|in|vs\.?|to)?\s*[A-Z][a-z0-9]{2,15}){1,2})\b""")
+        private val INLINE_EQ_REGEX = Regex("""([A-Za-z][A-Za-z0-9_]{0,8}\s*=\s*[^\n.,;]{2,42})""")
         private val ACRONYM_STOP = setOf(
             "PDF", "THE", "AND", "FOR", "WITH", "FROM", "THIS", "THAT", "NOT", "ARE",
             "YOU", "YOUR", "ALL", "CAN", "WILL", "BUT", "HOW", "WHY", "WHAT", "WHEN",
@@ -493,7 +493,7 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
                 // 5b. Multi-word Title-Case technical keyphrases (Hybrid RAG, Production AI Stack, Induction Motor...)
                 val phraseCounts = linkedMapOf<String, Int>()
                 TITLE_PHRASE_REGEX.findAll(fullText).forEach { m ->
-                    val phrase = m.groupValues[1].replace(Regex("\s+"), " ").trim()
+                    val phrase = m.groupValues[1].replace(Regex("\\s+"), " ").trim()
                     if (phrase.length in 6..32 && phrase !in PHRASE_STOP &&
                         !isGenericPageTitle(phrase)
                     ) {
