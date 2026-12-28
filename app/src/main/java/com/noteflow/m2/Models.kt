@@ -113,7 +113,7 @@ data class PenSettings(
                 tipSharpness = tipSharpness,
             )
             )
-        val restored = savedCurrent[target] ?: defaultPresets()[target] ?: PenKindPreset()
+        val restored = savedCurrent[target] ?: defaultPresets().getValue(target)
         return copy(
             brushKind = target,
             thickness = restored.thickness,
