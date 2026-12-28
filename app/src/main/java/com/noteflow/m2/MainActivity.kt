@@ -1,5 +1,6 @@
 package com.noteflow.m2
 
+import android.graphics.RectF
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -26,6 +27,7 @@ class MainActivity : ComponentActivity() {
     private var isFrameLocked by mutableStateOf(false)
     private var activeTool by mutableStateOf(ActiveTool.PEN)
     private var cycleToolSignal by mutableIntStateOf(0)
+    private var toolbarBounds by mutableStateOf<RectF?>(null)
 
     private val palmGuard = MotoPalmRejectionGuard()
 
@@ -37,6 +39,7 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             var libraryManifest by remember { mutableStateOf(LibraryManifest()) }
             var activeNotebookId by remember { mutableStateOf<String?>(null) }
+            var openNotebookIds by remember { mutableStateOf<List<String>>(emptyList()) }
 
             LaunchedEffect(Unit) {
                 libraryManifest = libraryStore.loadLibrary()
@@ -46,9 +49,15 @@ class MainActivity : ComponentActivity() {
                 libraryManifest.notebooks.firstOrNull { it.id == activeNotebookId }
             }
 
+            val openTabEntries = remember(libraryManifest, openNotebookIds) {
+                val byId = libraryManifest.notebooks.associateBy { it.id }
+                openNotebookIds.mapNotNull { byId[it] }
+            }
+
             LaunchedEffect(openEntry?.id) {
                 if (openEntry == null) {
                     isOverlayOpen = true
+                    toolbarBounds = null
                 }
             }
 
@@ -59,6 +68,7 @@ class MainActivity : ComponentActivity() {
                     onLibraryChanged = { libraryManifest = it },
                     onOpenNotebook = { entry ->
                         activeNotebookId = entry.id
+                        openNotebookIds = (listOf(entry.id) + openNotebookIds.filterNot { it == entry.id }).take(5)
                     },
                 )
             } else {
@@ -73,6 +83,17 @@ class MainActivity : ComponentActivity() {
                         notebookId = openEntry.id,
                         notebookTitle = openEntry.title,
                         folderPathSegments = folderPath,
+                        openTabs = openTabEntries,
+                        onSelectTab = { tabId ->
+                            activeNotebookId = tabId
+                        },
+                        onCloseTab = { tabId ->
+                            val remaining = openNotebookIds.filterNot { it == tabId }
+                            openNotebookIds = remaining
+                            if (activeNotebookId == tabId) {
+                                activeNotebookId = remaining.firstOrNull()
+                            }
+                        },
                         onBackToLibrary = { activeNotebookId = null },
                         onNotebookModified = {
                             scope.launch {
@@ -100,6 +121,7 @@ class MainActivity : ComponentActivity() {
                         cycleToolSignal = cycleToolSignal,
                         onStylusOnlyToggle = { stylusOnlyMode = it },
                         onCanvasTopYChanged = { canvasTopY = it },
+                        onToolbarBoundsChanged = { toolbarBounds = it },
                         onOverlayOpenChanged = { isOverlayOpen = it },
                         onFrameLockedChanged = { isFrameLocked = it },
                         onActiveToolChanged = { activeTool = it },
@@ -134,6 +156,7 @@ class MainActivity : ComponentActivity() {
                 isOverlayOpen = isOverlayOpen,
                 canvasTopY = canvasTopY,
                 screenHeight = window.decorView.height,
+                toolbarBounds = toolbarBounds,
             )
         ) {
             return true

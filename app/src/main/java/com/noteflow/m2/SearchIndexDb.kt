@@ -81,7 +81,7 @@ class SearchIndexDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
         onCreate(db)
     }
 
-    suspend fun upsertPage(record: PageIndexRecord) = withContext(Dispatchers.IO) {
+    suspend fun upsertPage(record: PageIndexRecord, notebookId: String = "") = withContext(Dispatchers.IO) {
         runCatching {
             val db = writableDatabase
             val tagsCsv = record.tags.map { it.trim().removePrefix("#") }.filter { it.isNotBlank() }.distinct().joinToString(",")
@@ -119,7 +119,7 @@ class SearchIndexDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
                 db.endTransaction()
             }
         }
-        krgStore.indexPageIntoGraph(record)
+        krgStore.indexPageIntoGraph(record, notebookId = notebookId)
     }
 
     suspend fun getPage(pageId: String): PageIndexRecord? = withContext(Dispatchers.IO) {

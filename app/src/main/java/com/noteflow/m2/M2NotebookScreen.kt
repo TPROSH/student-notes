@@ -1,6 +1,20 @@
 package com.noteflow.m2
 
 import android.graphics.Bitmap
+import android.graphics.RectF
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.text.style.TextOverflow
 import android.graphics.Matrix as AndroidMatrix
 import android.net.Uri
 import android.os.Build
@@ -174,6 +188,9 @@ fun M2NotebookScreen(
     notebookId: String = NotebookStore.DEFAULT_NOTEBOOK_ID,
     notebookTitle: String = "My Notebook",
     folderPathSegments: List<String> = emptyList(),
+    openTabs: List<LibraryNotebookEntry> = emptyList(),
+    onSelectTab: (String) -> Unit = {},
+    onCloseTab: (String) -> Unit = {},
     onBackToLibrary: () -> Unit = {},
     onNotebookModified: () -> Unit = {},
     onNotebookSynced: () -> Unit = {},
@@ -181,6 +198,7 @@ fun M2NotebookScreen(
     cycleToolSignal: Int,
     onStylusOnlyToggle: (Boolean) -> Unit,
     onCanvasTopYChanged: (Float) -> Unit,
+    onToolbarBoundsChanged: (RectF?) -> Unit = {},
     onOverlayOpenChanged: (Boolean) -> Unit,
     onFrameLockedChanged: (Boolean) -> Unit,
     onActiveToolChanged: (ActiveTool) -> Unit,
@@ -254,9 +272,18 @@ fun M2NotebookScreen(
     var liveCalligraphyVersion by remember { mutableIntStateOf(0) }
     val hostView = LocalView.current
 
-    // M5 Offline Knowledge Graph state
+    // M5 Offline Knowledge Graph & v1.6.0 Flashcards / Zen / Movable Rotatable Taskbar state
     var showKnowledgeGraph by remember { mutableStateOf(false) }
+    var showFlashcards by remember { mutableStateOf(false) }
     var graphRefreshNonce by remember { mutableIntStateOf(0) }
+    var zenModeEnabled by remember { mutableStateOf(false) }
+    var lastStylusWriteMs by remember { mutableLongStateOf(0L) }
+    var isActivelyWriting by remember { mutableStateOf(false) }
+    var isToolbarVertical by remember { mutableStateOf(false) }
+    var toolbarOffset by remember { mutableStateOf(Offset.Zero) }
+    var toolbarInitialized by remember { mutableStateOf(false) }
+    var rootViewportSize by remember { mutableStateOf(IntSize.Zero) }
+    var toolbarPixelSize by remember { mutableStateOf(IntSize.Zero) }
     var insertPlacement by remember { mutableStateOf(InsertPlacement.AFTER_CURRENT) }
 
     // Lasso / Free-Selection state (can hold multiple strokes, shapes, and images)
@@ -320,8 +347,24 @@ fun M2NotebookScreen(
 
     val anyOverlayOpen = showPageManager || showZoomPopover || showGoToPage || showToolPopover ||
         showRecolorDialog || showThicknessDialog || showDefaultTemplateDialog || showDriveSyncDialog ||
-        showSearchOcrDialog || showKnowledgeGraph || showConvertDialog || showOverflowMenu ||
+        showSearchOcrDialog || showKnowledgeGraph || showFlashcards || showConvertDialog || showOverflowMenu ||
         croppingImage != null
+
+    LaunchedEffect(lastStylusWriteMs, zenModeEnabled) {
+        if (!zenModeEnabled || lastStylusWriteMs <= 0L) {
+            isActivelyWriting = false
+            return@LaunchedEffect
+        }
+        isActivelyWriting = true
+        delay(1150L)
+        isActivelyWriting = false
+    }
+
+    val chromeAlpha by animateFloatAsState(
+        targetValue = if (zenModeEnabled && isActivelyWriting && !anyOverlayOpen) 0.10f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "zenChromeAlpha",
+    )
     LaunchedEffect(anyOverlayOpen) {
         onOverlayOpenChanged(anyOverlayOpen)
     }
@@ -398,6 +441,7 @@ fun M2NotebookScreen(
                     backlinks = links,
                     updatedAtMs = System.currentTimeMillis(),
                 ),
+                notebookId = notebookId,
             )
             true
         }.getOrDefault(false)
@@ -1070,481 +1114,113 @@ fun M2NotebookScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(IosColors.desk(manifest.darkMode)),
+                .background(IosColors.desk(manifest.darkMode))
+                .onSizeChanged { sz ->
+                    rootViewportSize = sz
+                    val sidePadPx = with(density) { 10.dp.toPx() }
+                    val topPadPx = with(density) { (if (openTabs.isNotEmpty()) 48.dp else 10.dp).toPx() }
+                    if (!toolbarInitialized && sz.width > 0) {
+                        toolbarInitialized = true
+                        toolbarOffset = Offset(sidePadPx, topPadPx)
+                    } else if (sz.width > 0 && sz.height > 0) {
+                        val maxX = (sz.width - toolbarPixelSize.width.coerceAtLeast(60) - sidePadPx).coerceAtLeast(sidePadPx)
+                        val maxY = (sz.height - toolbarPixelSize.height.coerceAtLeast(60) - sidePadPx).coerceAtLeast(sidePadPx)
+                        toolbarOffset = Offset(
+                            toolbarOffset.x.coerceIn(sidePadPx, maxX),
+                            toolbarOffset.y.coerceIn(sidePadPx, maxY),
+                        )
+                    }
+                },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding(),
             ) {
-                // FLOATING iOS / GOODNOTES 6 FROSTED GLASS TOOL DOCK (zIndex 10f)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .zIndex(10f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .iosFrostedPill(darkMode = manifest.darkMode, cornerRadius = 22.dp, shadowElevation = 12.dp),
-                    ) {
+                // v1.6.0 QUICK-TAB BAR FOR OPEN NOTEBOOKS (iPadOS / GoodNotes style)
+                if (openTabs.isNotEmpty()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .alpha(chromeAlpha)
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .zIndex(9f),
                     ) {
+                        openTabs.forEach { tab ->
+                            val isActiveTab = tab.id == notebookId
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .clip(SquircleShape(12.dp))
+                                    .background(
+                                        if (isActiveTab) IosColors.accent(manifest.darkMode).copy(alpha = 0.22f)
+                                        else IosColors.elevated(manifest.darkMode).copy(alpha = 0.85f),
+                                    )
+                                    .border(
+                                        width = 0.5.dp,
+                                        color = if (isActiveTab) IosColors.accent(manifest.darkMode) else IosColors.hairline(manifest.darkMode),
+                                        shape = SquircleShape(12.dp),
+                                    )
+                                    .clickable {
+                                        if (!isActiveTab) {
+                                            performIosTick(hostView)
+                                            onSelectTab(tab.id)
+                                        }
+                                    }
+                                    .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            ) {
+                                Text(
+                                    text = tab.title,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isActiveTab) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = IosColors.labelPrimary(manifest.darkMode),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 150.dp),
+                                )
+                                IconButton(
+                                    onClick = {
+                                        performIosTick(hostView)
+                                        onCloseTab(tab.id)
+                                    },
+                                    modifier = Modifier.size(22.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Close Tab",
+                                        tint = IosColors.labelSecondary(manifest.darkMode),
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                            }
+                        }
                         IconButton(
                             onClick = {
                                 performIosTick(hostView)
                                 onBackToLibrary()
                             },
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Library", modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(
-                            onClick = {
-                                performIosTick(hostView)
-                                showPageManager = true
-                            },
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Icon(Icons.Default.GridView, contentDescription = "Page Manager", modifier = Modifier.size(20.dp))
-                        }
-
-                        IosVerticalHairline(darkMode = manifest.darkMode)
-
-                        // Rising Illustrated Nib Dock (GoodNotes / PencilKit physics)
-                        IosToolDockItem(
-                            tool = ActiveTool.PEN,
-                            selected = activeTool == ActiveTool.PEN,
-                            darkMode = manifest.darkMode,
-                            penKind = penSettings.brushKind,
-                            accentColor = Color(SmartColorInverter.adaptInkColorForTheme(penSettings.colorArgb, manifest.darkMode)),
-                            onClick = {
-                                performIosTick(hostView)
-                                if (activeTool == ActiveTool.PEN) showToolPopover = !showToolPopover
-                                else {
-                                    activeTool = ActiveTool.PEN
-                                    showToolPopover = false
-                                    clearSelection()
-                                }
-                            },
-                        )
-
-                        IosToolDockItem(
-                            tool = ActiveTool.HIGHLIGHTER,
-                            selected = activeTool == ActiveTool.HIGHLIGHTER,
-                            darkMode = manifest.darkMode,
-                            penKind = penSettings.brushKind,
-                            accentColor = Color(highlighterSettings.colorArgb),
-                            onClick = {
-                                performIosTick(hostView)
-                                if (activeTool == ActiveTool.HIGHLIGHTER) showToolPopover = !showToolPopover
-                                else {
-                                    activeTool = ActiveTool.HIGHLIGHTER
-                                    showToolPopover = false
-                                    clearSelection()
-                                }
-                            },
-                        )
-
-                        IosToolDockItem(
-                            tool = ActiveTool.ERASER,
-                            selected = activeTool == ActiveTool.ERASER,
-                            darkMode = manifest.darkMode,
-                            penKind = penSettings.brushKind,
-                            accentColor = Color(0xFFFF8A80),
-                            onClick = {
-                                performIosTick(hostView)
-                                activeTool = ActiveTool.ERASER
-                                showToolPopover = false
-                                clearSelection()
-                            },
-                        )
-
-                        IosToolDockItem(
-                            tool = ActiveTool.LASER,
-                            selected = activeTool == ActiveTool.LASER,
-                            darkMode = manifest.darkMode,
-                            penKind = penSettings.brushKind,
-                            accentColor = Color(laserSettings.colorArgb),
-                            onClick = {
-                                performIosTick(hostView)
-                                if (activeTool == ActiveTool.LASER) showToolPopover = !showToolPopover
-                                else {
-                                    activeTool = ActiveTool.LASER
-                                    showToolPopover = false
-                                    clearSelection()
-                                }
-                            },
-                        )
-
-                        IosToolDockItem(
-                            tool = ActiveTool.LASSO,
-                            selected = activeTool == ActiveTool.LASSO,
-                            darkMode = manifest.darkMode,
-                            penKind = penSettings.brushKind,
-                            accentColor = IosColors.accent(manifest.darkMode),
-                            onClick = {
-                                performIosTick(hostView)
-                                activeTool = ActiveTool.LASSO
-                                showToolPopover = false
-                            },
-                        )
-
-                        IosToolDockItem(
-                            tool = ActiveTool.HAND_LINK,
-                            selected = activeTool == ActiveTool.HAND_LINK,
-                            darkMode = manifest.darkMode,
-                            penKind = penSettings.brushKind,
-                            accentColor = IosColors.accent(manifest.darkMode),
-                            onClick = {
-                                performIosTick(hostView)
-                                activeTool = ActiveTool.HAND_LINK
-                                showToolPopover = false
-                                clearSelection()
-                            },
-                        )
-
-                        // Notewise Quick Settings Bar (Pen kind chip + 3 quick thickness presets + 5 quick colors)
-                        if (activeTool == ActiveTool.PEN || activeTool == ActiveTool.HIGHLIGHTER) {
-                            IosVerticalHairline(darkMode = manifest.darkMode)
-
-                            if (activeTool == ActiveTool.PEN) {
-                                // Compact 1-tap Pen Kind badge (Natural / Ball / Cal) -> tap opens popover
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .clip(SquircleShape(10.dp))
-                                        .background(IosColors.nested(manifest.darkMode))
-                                        .clickable {
-                                            performIosTick(hostView)
-                                            showToolPopover = !showToolPopover
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                                ) {
-                                    Text(
-                                        text = when (penSettings.brushKind) {
-                                            PenBrushKind.FOUNTAIN -> "Natural"
-                                            PenBrushKind.BALL -> "Ball"
-                                            PenBrushKind.CALLIGRAPHY -> "Calligraphy"
-                                        },
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = IosColors.labelPrimary(manifest.darkMode),
-                                    )
-                                }
-
-                                // 3 Quick Thickness Presets (tap to apply, tap active to fine-tune)
-                                val penThicknessPresets = listOf(3.5f to 5.dp, 6.5f to 8.dp, 10.5f to 12.dp)
-                                val adaptedPenInk = Color(SmartColorInverter.adaptInkColorForTheme(penSettings.colorArgb, manifest.darkMode))
-                                penThicknessPresets.forEach { (presetPx, dotDp) ->
-                                    val isSel = abs(penSettings.thickness - presetPx) < 1.3f
-                                    QuickThicknessDot(
-                                        thicknessPx = presetPx,
-                                        dotDiameterDp = dotDp,
-                                        selected = isSel,
-                                        darkMode = manifest.darkMode,
-                                        inkColor = adaptedPenInk,
-                                        onClick = {
-                                            performIosTick(hostView)
-                                            if (isSel) showToolPopover = !showToolPopover
-                                            else penSettings = penSettings.copy(thickness = presetPx)
-                                        },
-                                    )
-                                }
-
-                                // 5 Quick Color Dots (Notewise / GoodNotes style)
-                                val quickPenColors = if (manifest.darkMode) {
-                                    listOf(
-                                        0xFFFFFFFF.toInt(),
-                                        0xFF0A84FF.toInt(),
-                                        0xFF39FF14.toInt(),
-                                        0xFFFF453A.toInt(),
-                                        0xFFFFD60A.toInt(),
-                                    )
-                                } else {
-                                    listOf(
-                                        0xFF1C1C1E.toInt(),
-                                        0xFF007AFF.toInt(),
-                                        0xFF30D158.toInt(),
-                                        0xFFFF3B30.toInt(),
-                                        0xFFFF9F0A.toInt(),
-                                    )
-                                }
-                                quickPenColors.forEach { swatchArgb ->
-                                    val isSel = penSettings.colorArgb == swatchArgb
-                                    QuickColorDot(
-                                        colorArgb = swatchArgb,
-                                        selected = isSel,
-                                        darkMode = manifest.darkMode,
-                                        onClick = {
-                                            performIosTick(hostView)
-                                            if (isSel) showToolPopover = !showToolPopover
-                                            else penSettings = penSettings.copy(colorArgb = swatchArgb)
-                                        },
-                                    )
-                                }
-                            } else {
-                                // Highlighter 3 Quick Width Presets + 4 Pastel/Neon Swatches
-                                val hlPresets = listOf(16f to 6.dp, 24f to 9.dp, 36f to 13.dp)
-                                hlPresets.forEach { (presetPx, dotDp) ->
-                                    val isSel = abs(highlighterSettings.thickness - presetPx) < 3.5f
-                                    QuickThicknessDot(
-                                        thicknessPx = presetPx,
-                                        dotDiameterDp = dotDp,
-                                        selected = isSel,
-                                        darkMode = manifest.darkMode,
-                                        inkColor = Color(highlighterSettings.colorArgb),
-                                        onClick = {
-                                            performIosTick(hostView)
-                                            if (isSel) showToolPopover = !showToolPopover
-                                            else highlighterSettings = highlighterSettings.copy(thickness = presetPx)
-                                        },
-                                    )
-                                }
-                                val quickHlColors = listOf(
-                                    0xFFFFEB3B.toInt(),
-                                    0xFF39FF14.toInt(),
-                                    0xFF00E5FF.toInt(),
-                                    0xFFFF80AB.toInt(),
-                                )
-                                quickHlColors.forEach { swatchArgb ->
-                                    val isSel = highlighterSettings.colorArgb == swatchArgb
-                                    QuickColorDot(
-                                        colorArgb = swatchArgb,
-                                        selected = isSel,
-                                        darkMode = manifest.darkMode,
-                                        onClick = {
-                                            performIosTick(hostView)
-                                            if (isSel) showToolPopover = !showToolPopover
-                                            else highlighterSettings = highlighterSettings.copy(colorArgb = swatchArgb)
-                                        },
-                                    )
-                                }
-                            }
-                        }
-
-                        IosVerticalHairline(darkMode = manifest.darkMode)
-
-                        // Insert Image Overlay onto page
-                        IconButton(onClick = { insertOverlayImageLauncher.launch(arrayOf("image/*")) }) {
-                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Insert Image on Page")
-                        }
-
-                        val undoTint by animateColorAsState(
-                            if (undoStack.isNotEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
-                            label = "undoTint",
-                        )
-                        val redoTint by animateColorAsState(
-                            if (redoStack.isNotEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
-                            label = "redoTint",
-                        )
-                        IconButton(onClick = { performUndo() }, enabled = undoStack.isNotEmpty()) {
-                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo", tint = undoTint)
-                        }
-                        IconButton(onClick = { performRedo() }, enabled = redoStack.isNotEmpty()) {
-                            Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo", tint = redoTint)
-                        }
-
-                        // M4 Offline FTS5 Search & Math OCR
-                        IconButton(
-                            onClick = {
-                                searchOcrInitialTab = 0
-                                showSearchOcrDialog = true
-                            },
-                        ) {
-                            Icon(Icons.Default.Search, contentDescription = "Search & OCR")
-                        }
-
-                        // M5 Offline Knowledge Graph
-                        IconButton(onClick = { showKnowledgeGraph = true }) {
-                            Icon(Icons.Default.Hub, contentDescription = "Knowledge Graph")
-                        }
-
-                        // Instant 1-tap Save & Sync Now to Google Drive (+ Laptop PDF)
-                        IconButton(
-                            onClick = { triggerDriveAction("sync_pdf", interactive = true) },
-                            enabled = !driveSyncState.isSyncing,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(IosColors.elevated(manifest.darkMode)),
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Sync,
-                                contentDescription = "Sync Now to Google Drive",
-                                tint = if (driveSyncState.isSyncing) Color(0xFF00E5FF) else MaterialTheme.colorScheme.onSurface,
+                                Icons.Default.Add,
+                                contentDescription = "Open Another Notebook",
+                                tint = IosColors.labelPrimary(manifest.darkMode),
+                                modifier = Modifier.size(16.dp),
                             )
-                        }
-
-                        // M3 Google Drive Cloud Sync Button
-                        IconButton(onClick = { showDriveSyncDialog = true }) {
-                            Icon(
-                                imageVector = if (driveSyncState.isConnected) Icons.Default.CloudDone else Icons.Default.CloudQueue,
-                                contentDescription = "Google Drive Sync",
-                                tint = if (driveSyncState.isConnected) Color(0xFF39FF14) else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-
-                        // Dark / Light Theme Toggle (Sun / Moon)
-                        IconButton(
-                            onClick = {
-                                val next = manifest.copy(darkMode = !manifest.darkMode)
-                                manifest = next
-                                persistState(next)
-                            },
-                        ) {
-                            Icon(
-                                imageVector = if (manifest.darkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                contentDescription = "Toggle Dark/Light Mode",
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = { jumpToPageIndex(manifest.activePageIndex - 1) },
-                            enabled = manifest.activePageIndex > 0,
-                        ) { Text("Prev") }
-
-                        OutlinedButton(
-                            onClick = { jumpToPageIndex(manifest.activePageIndex + 1) },
-                            enabled = manifest.activePageIndex < manifest.pages.size - 1,
-                        ) { Text("Next") }
-
-                        // 1-Tap '+' Add New Page using this notebook's Default Page Template
-                        IconButton(
-                            onClick = {
-                                val newPage = PageTemplateCatalog.createPageForTemplate(manifest.defaultTemplateId)
-                                insertPagesAtPlacement(listOf(newPage))
-                            },
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = "Add Page (Default Template)")
-                        }
-
-                        // Overflow Menu
-                        Box {
-                            IconButton(onClick = { showOverflowMenu = true }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "More options")
-                            }
-                            DropdownMenu(
-                                expanded = showOverflowMenu,
-                                onDismissRequest = { showOverflowMenu = false },
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Default Page Template") },
-                                    leadingIcon = { Icon(Icons.Default.Description, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showDefaultTemplateDialog = true
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Import PDF") },
-                                    leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        importPdfLauncher.launch(arrayOf("application/pdf"))
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Import Images as Pages") },
-                                    leadingIcon = { Icon(Icons.Default.Image, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        importImagesAsPagesLauncher.launch(arrayOf("image/*"))
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            if (manifest.invertPdfInDarkMode) "PDF Dark Inversion: ON" else "PDF Dark Inversion: OFF",
-                                        )
-                                    },
-                                    leadingIcon = { Icon(Icons.Default.AutoFixHigh, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        val nextVal = !manifest.invertPdfInDarkMode
-                                        val next = manifest.copy(invertPdfInDarkMode = nextVal)
-                                        manifest = next
-                                        persistState(next)
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar(
-                                                if (nextVal) "PDF & Page Image Dark Inversion: ON" else "PDF & Page Image Dark Inversion: OFF",
-                                            )
-                                        }
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(if (stylusOnlyMode) "Palm Rejection: ON" else "Palm Rejection: OFF") },
-                                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        onStylusOnlyToggle(!stylusOnlyMode)
-                                    },
-                                )
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("Offline Knowledge Graph (M5)") },
-                                    leadingIcon = { Icon(Icons.Default.Hub, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showKnowledgeGraph = true
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("OCR & Math-to-LaTeX (M4)") },
-                                    leadingIcon = { Icon(Icons.Default.Functions, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        searchOcrInitialTab = 1
-                                        showSearchOcrDialog = true
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Google Drive Sync") },
-                                    leadingIcon = { Icon(Icons.Default.CloudDone, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showDriveSyncDialog = true
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Export Laptop PDF") },
-                                    leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        val safeName = manifest.title.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "Noteflow" }
-                                        exportLocalPdfLauncher.launch("${safeName}.pdf")
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Backup Notebook (.zip)") },
-                                    leadingIcon = { Icon(Icons.Default.Backup, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        backupZipLauncher.launch("Noteflow_Backup.zip")
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Restore Backup (.zip)") },
-                                    leadingIcon = { Icon(Icons.Default.Restore, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        restoreZipLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
-                                    },
-                                )
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("M5 | API ${Build.VERSION.SDK_INT} | Links: ${renderedPage?.gotoLinks?.size ?: 0} | ${usedRamMb}MB") },
-                                    enabled = false,
-                                    onClick = {},
-                                )
-                            }
                         }
                     }
-                    }
+                }
+
+                // Reserve clean top headroom ONLY when the taskbar is horizontal and docked near the top
+                if (!isToolbarVertical && toolbarOffset.y < with(density) { 120.dp.toPx() }) {
+                    Spacer(Modifier.height(64.dp))
                 }
 
                 // CLIPPED MAIN CANVAS AREA
@@ -1586,7 +1262,12 @@ fun M2NotebookScreen(
                                     val hasStylus = changes.any {
                                         it.type == PointerType.Stylus || it.type == PointerType.Eraser
                                     }
-                                    if (hasStylus) continue
+                                    if (hasStylus) {
+                                        if (zenModeEnabled && changes.any { it.pressed }) {
+                                            lastStylusWriteMs = SystemClock.uptimeMillis()
+                                        }
+                                        continue
+                                    }
 
                                     // In LASSO mode, let single-finger touches reach selection handles & lasso drag
                                     val isLassoSingleTouch = activeTool == ActiveTool.LASSO && changes.size == 1
@@ -3146,6 +2827,630 @@ fun M2NotebookScreen(
                 }
             }
 
+            // v1.6.0 MOVABLE + ROTATABLE FLOATING iOS FROSTED TASKBAR (zIndex 14f)
+            // Fits page/screen width in Horizontal mode (internal horizontal scroll)
+            // Fits page/screen height in Vertical mode (internal vertical scroll)
+            val viewportWidthDp = with(density) { rootViewportSize.width.toDp() }.coerceAtLeast(320.dp)
+            val viewportHeightDp = with(density) { rootViewportSize.height.toDp() }.coerceAtLeast(320.dp)
+            Box(
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .offset {
+                        IntOffset(
+                            toolbarOffset.x.roundToInt(),
+                            toolbarOffset.y.roundToInt(),
+                        )
+                    }
+                    .alpha(chromeAlpha)
+                    .zIndex(14f)
+                    .onSizeChanged { toolbarPixelSize = it }
+                    .onGloballyPositioned { coords ->
+                        val b = coords.boundsInWindow()
+                        onToolbarBoundsChanged(RectF(b.left, b.top, b.right, b.bottom))
+                    }
+                    .then(
+                        if (isToolbarVertical) {
+                            Modifier.heightIn(max = (viewportHeightDp - 44.dp).coerceAtLeast(240.dp))
+                        } else {
+                            Modifier.widthIn(max = (viewportWidthDp - 20.dp).coerceAtLeast(240.dp))
+                        },
+                    )
+                    .iosFrostedPill(
+                        darkMode = manifest.darkMode,
+                        cornerRadius = 22.dp,
+                        shadowElevation = 14.dp,
+                    ),
+            ) {
+                val renderTaskbarItems: @Composable () -> Unit = {
+
+                        IconButton(
+                            onClick = {
+                                performIosTick(hostView)
+                                onBackToLibrary()
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Library", modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(
+                            onClick = {
+                                performIosTick(hostView)
+                                showPageManager = true
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(Icons.Default.GridView, contentDescription = "Page Manager", modifier = Modifier.size(20.dp))
+                        }
+
+                        if (isToolbarVertical) IosHorizontalHairline(darkMode = manifest.darkMode, modifier = Modifier.size(width = 24.dp, height = 1.dp)) else IosVerticalHairline(darkMode = manifest.darkMode)
+
+                        // Rising Illustrated Nib Dock (GoodNotes / PencilKit physics)
+                        IosToolDockItem(
+                            tool = ActiveTool.PEN,
+                            selected = activeTool == ActiveTool.PEN,
+                            darkMode = manifest.darkMode,
+                            penKind = penSettings.brushKind,
+                            accentColor = Color(SmartColorInverter.adaptInkColorForTheme(penSettings.colorArgb, manifest.darkMode)),
+                            onClick = {
+                                performIosTick(hostView)
+                                if (activeTool == ActiveTool.PEN) showToolPopover = !showToolPopover
+                                else {
+                                    activeTool = ActiveTool.PEN
+                                    showToolPopover = false
+                                    clearSelection()
+                                }
+                            },
+                        )
+
+                        IosToolDockItem(
+                            tool = ActiveTool.HIGHLIGHTER,
+                            selected = activeTool == ActiveTool.HIGHLIGHTER,
+                            darkMode = manifest.darkMode,
+                            penKind = penSettings.brushKind,
+                            accentColor = Color(highlighterSettings.colorArgb),
+                            onClick = {
+                                performIosTick(hostView)
+                                if (activeTool == ActiveTool.HIGHLIGHTER) showToolPopover = !showToolPopover
+                                else {
+                                    activeTool = ActiveTool.HIGHLIGHTER
+                                    showToolPopover = false
+                                    clearSelection()
+                                }
+                            },
+                        )
+
+                        IosToolDockItem(
+                            tool = ActiveTool.ERASER,
+                            selected = activeTool == ActiveTool.ERASER,
+                            darkMode = manifest.darkMode,
+                            penKind = penSettings.brushKind,
+                            accentColor = Color(0xFFFF8A80),
+                            onClick = {
+                                performIosTick(hostView)
+                                activeTool = ActiveTool.ERASER
+                                showToolPopover = false
+                                clearSelection()
+                            },
+                        )
+
+                        IosToolDockItem(
+                            tool = ActiveTool.LASER,
+                            selected = activeTool == ActiveTool.LASER,
+                            darkMode = manifest.darkMode,
+                            penKind = penSettings.brushKind,
+                            accentColor = Color(laserSettings.colorArgb),
+                            onClick = {
+                                performIosTick(hostView)
+                                if (activeTool == ActiveTool.LASER) showToolPopover = !showToolPopover
+                                else {
+                                    activeTool = ActiveTool.LASER
+                                    showToolPopover = false
+                                    clearSelection()
+                                }
+                            },
+                        )
+
+                        IosToolDockItem(
+                            tool = ActiveTool.LASSO,
+                            selected = activeTool == ActiveTool.LASSO,
+                            darkMode = manifest.darkMode,
+                            penKind = penSettings.brushKind,
+                            accentColor = IosColors.accent(manifest.darkMode),
+                            onClick = {
+                                performIosTick(hostView)
+                                activeTool = ActiveTool.LASSO
+                                showToolPopover = false
+                            },
+                        )
+
+                        IosToolDockItem(
+                            tool = ActiveTool.HAND_LINK,
+                            selected = activeTool == ActiveTool.HAND_LINK,
+                            darkMode = manifest.darkMode,
+                            penKind = penSettings.brushKind,
+                            accentColor = IosColors.accent(manifest.darkMode),
+                            onClick = {
+                                performIosTick(hostView)
+                                activeTool = ActiveTool.HAND_LINK
+                                showToolPopover = false
+                                clearSelection()
+                            },
+                        )
+
+                        // Notewise Quick Settings Bar (Pen kind chip + 3 quick thickness presets + 5 quick colors)
+                        if (activeTool == ActiveTool.PEN || activeTool == ActiveTool.HIGHLIGHTER) {
+                            if (isToolbarVertical) IosHorizontalHairline(darkMode = manifest.darkMode, modifier = Modifier.size(width = 24.dp, height = 1.dp)) else IosVerticalHairline(darkMode = manifest.darkMode)
+
+                            if (activeTool == ActiveTool.PEN) {
+                                // Compact 1-tap Pen Kind badge (Natural / Ball / Cal) -> tap opens popover
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .clip(SquircleShape(10.dp))
+                                        .background(IosColors.nested(manifest.darkMode))
+                                        .clickable {
+                                            performIosTick(hostView)
+                                            showToolPopover = !showToolPopover
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                                ) {
+                                    Text(
+                                        text = when (penSettings.brushKind) {
+                                            PenBrushKind.FOUNTAIN -> "Natural"
+                                            PenBrushKind.BALL -> "Ball"
+                                            PenBrushKind.CALLIGRAPHY -> "Calligraphy"
+                                        },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = IosColors.labelPrimary(manifest.darkMode),
+                                    )
+                                }
+
+                                // 3 Quick Thickness Presets (tap to apply, tap active to fine-tune)
+                                val penThicknessPresets = listOf(3.5f to 5.dp, 6.5f to 8.dp, 10.5f to 12.dp)
+                                val adaptedPenInk = Color(SmartColorInverter.adaptInkColorForTheme(penSettings.colorArgb, manifest.darkMode))
+                                penThicknessPresets.forEach { (presetPx, dotDp) ->
+                                    val isSel = abs(penSettings.thickness - presetPx) < 1.3f
+                                    QuickThicknessDot(
+                                        thicknessPx = presetPx,
+                                        dotDiameterDp = dotDp,
+                                        selected = isSel,
+                                        darkMode = manifest.darkMode,
+                                        inkColor = adaptedPenInk,
+                                        onClick = {
+                                            performIosTick(hostView)
+                                            if (isSel) showToolPopover = !showToolPopover
+                                            else penSettings = penSettings.copy(thickness = presetPx)
+                                        },
+                                    )
+                                }
+
+                                // 5 Quick Color Dots (Notewise / GoodNotes style)
+                                val quickPenColors = if (manifest.darkMode) {
+                                    listOf(
+                                        0xFFFFFFFF.toInt(),
+                                        0xFF0A84FF.toInt(),
+                                        0xFF39FF14.toInt(),
+                                        0xFFFF453A.toInt(),
+                                        0xFFFFD60A.toInt(),
+                                    )
+                                } else {
+                                    listOf(
+                                        0xFF1C1C1E.toInt(),
+                                        0xFF007AFF.toInt(),
+                                        0xFF30D158.toInt(),
+                                        0xFFFF3B30.toInt(),
+                                        0xFFFF9F0A.toInt(),
+                                    )
+                                }
+                                quickPenColors.forEach { swatchArgb ->
+                                    val isSel = penSettings.colorArgb == swatchArgb
+                                    QuickColorDot(
+                                        colorArgb = swatchArgb,
+                                        selected = isSel,
+                                        darkMode = manifest.darkMode,
+                                        onClick = {
+                                            performIosTick(hostView)
+                                            if (isSel) showToolPopover = !showToolPopover
+                                            else penSettings = penSettings.copy(colorArgb = swatchArgb)
+                                        },
+                                    )
+                                }
+                            } else {
+                                // Highlighter 3 Quick Width Presets + 4 Pastel/Neon Swatches
+                                val hlPresets = listOf(16f to 6.dp, 24f to 9.dp, 36f to 13.dp)
+                                hlPresets.forEach { (presetPx, dotDp) ->
+                                    val isSel = abs(highlighterSettings.thickness - presetPx) < 3.5f
+                                    QuickThicknessDot(
+                                        thicknessPx = presetPx,
+                                        dotDiameterDp = dotDp,
+                                        selected = isSel,
+                                        darkMode = manifest.darkMode,
+                                        inkColor = Color(highlighterSettings.colorArgb),
+                                        onClick = {
+                                            performIosTick(hostView)
+                                            if (isSel) showToolPopover = !showToolPopover
+                                            else highlighterSettings = highlighterSettings.copy(thickness = presetPx)
+                                        },
+                                    )
+                                }
+                                val quickHlColors = listOf(
+                                    0xFFFFEB3B.toInt(),
+                                    0xFF39FF14.toInt(),
+                                    0xFF00E5FF.toInt(),
+                                    0xFFFF80AB.toInt(),
+                                )
+                                quickHlColors.forEach { swatchArgb ->
+                                    val isSel = highlighterSettings.colorArgb == swatchArgb
+                                    QuickColorDot(
+                                        colorArgb = swatchArgb,
+                                        selected = isSel,
+                                        darkMode = manifest.darkMode,
+                                        onClick = {
+                                            performIosTick(hostView)
+                                            if (isSel) showToolPopover = !showToolPopover
+                                            else highlighterSettings = highlighterSettings.copy(colorArgb = swatchArgb)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        if (isToolbarVertical) IosHorizontalHairline(darkMode = manifest.darkMode, modifier = Modifier.size(width = 24.dp, height = 1.dp)) else IosVerticalHairline(darkMode = manifest.darkMode)
+
+                        // Insert Image Overlay onto page
+                        IconButton(onClick = { insertOverlayImageLauncher.launch(arrayOf("image/*")) }) {
+                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Insert Image on Page")
+                        }
+
+                        val undoTint by animateColorAsState(
+                            if (undoStack.isNotEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                            label = "undoTint",
+                        )
+                        val redoTint by animateColorAsState(
+                            if (redoStack.isNotEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                            label = "redoTint",
+                        )
+                        IconButton(onClick = { performUndo() }, enabled = undoStack.isNotEmpty()) {
+                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo", tint = undoTint)
+                        }
+                        IconButton(onClick = { performRedo() }, enabled = redoStack.isNotEmpty()) {
+                            Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo", tint = redoTint)
+                        }
+
+                        // M4 Offline FTS5 Search & Math OCR
+                        IconButton(
+                            onClick = {
+                                searchOcrInitialTab = 0
+                                showSearchOcrDialog = true
+                            },
+                        ) {
+                            Icon(Icons.Default.Search, contentDescription = "Search & OCR")
+                        }
+
+                        // M5 Offline Knowledge Graph
+                        IconButton(onClick = { showKnowledgeGraph = true }) {
+                            Icon(Icons.Default.Hub, contentDescription = "Knowledge Graph")
+                        }
+
+                        // Instant 1-tap Save & Sync Now to Google Drive (+ Laptop PDF)
+                        IconButton(
+                            onClick = { triggerDriveAction("sync_pdf", interactive = true) },
+                            enabled = !driveSyncState.isSyncing,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Sync,
+                                contentDescription = "Sync Now to Google Drive",
+                                tint = if (driveSyncState.isSyncing) Color(0xFF00E5FF) else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+
+                        // M3 Google Drive Cloud Sync Button
+                        IconButton(onClick = { showDriveSyncDialog = true }) {
+                            Icon(
+                                imageVector = if (driveSyncState.isConnected) Icons.Default.CloudDone else Icons.Default.CloudQueue,
+                                contentDescription = "Google Drive Sync",
+                                tint = if (driveSyncState.isConnected) Color(0xFF39FF14) else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+
+                        // Dark / Light Theme Toggle (Sun / Moon)
+                        IconButton(
+                            onClick = {
+                                val next = manifest.copy(darkMode = !manifest.darkMode)
+                                manifest = next
+                                persistState(next)
+                            },
+                        ) {
+                            Icon(
+                                imageVector = if (manifest.darkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                contentDescription = "Toggle Dark/Light Mode",
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = { jumpToPageIndex(manifest.activePageIndex - 1) },
+                            enabled = manifest.activePageIndex > 0,
+                        ) { Text("Prev") }
+
+                        OutlinedButton(
+                            onClick = { jumpToPageIndex(manifest.activePageIndex + 1) },
+                            enabled = manifest.activePageIndex < manifest.pages.size - 1,
+                        ) { Text("Next") }
+
+                        // 1-Tap '+' Add New Page using this notebook's Default Page Template
+                        IconButton(
+                            onClick = {
+                                val newPage = PageTemplateCatalog.createPageForTemplate(manifest.defaultTemplateId)
+                                insertPagesAtPlacement(listOf(newPage))
+                            },
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Add Page (Default Template)")
+                        }
+
+                        // Overflow Menu
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "More options")
+                            }
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Default Page Template") },
+                                    leadingIcon = { Icon(Icons.Default.Description, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showDefaultTemplateDialog = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Import PDF") },
+                                    leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        importPdfLauncher.launch(arrayOf("application/pdf"))
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Import Images as Pages") },
+                                    leadingIcon = { Icon(Icons.Default.Image, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        importImagesAsPagesLauncher.launch(arrayOf("image/*"))
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (manifest.invertPdfInDarkMode) "PDF Dark Inversion: ON" else "PDF Dark Inversion: OFF",
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.AutoFixHigh, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        val nextVal = !manifest.invertPdfInDarkMode
+                                        val next = manifest.copy(invertPdfInDarkMode = nextVal)
+                                        manifest = next
+                                        persistState(next)
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                if (nextVal) "PDF & Page Image Dark Inversion: ON" else "PDF & Page Image Dark Inversion: OFF",
+                                            )
+                                        }
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (stylusOnlyMode) "Palm Rejection: ON" else "Palm Rejection: OFF") },
+                                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onStylusOnlyToggle(!stylusOnlyMode)
+                                    },
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Offline Knowledge Graph (M5)") },
+                                    leadingIcon = { Icon(Icons.Default.Hub, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showKnowledgeGraph = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("FSRS Flashcards & Scratchpad") },
+                                    leadingIcon = { Icon(Icons.Default.School, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showFlashcards = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (zenModeEnabled) "Zen Writing Mode: ON" else "Zen Writing Mode: OFF") },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (zenModeEnabled) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        zenModeEnabled = !zenModeEnabled
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                if (zenModeEnabled) "Zen Mode ON — toolbars fade while writing" else "Zen Mode OFF",
+                                            )
+                                        }
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("OCR & Math-to-LaTeX (M4)") },
+                                    leadingIcon = { Icon(Icons.Default.Functions, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        searchOcrInitialTab = 1
+                                        showSearchOcrDialog = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Google Drive Sync") },
+                                    leadingIcon = { Icon(Icons.Default.CloudDone, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showDriveSyncDialog = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Export Laptop PDF") },
+                                    leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        val safeName = manifest.title.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "Noteflow" }
+                                        exportLocalPdfLauncher.launch("${safeName}.pdf")
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Backup Notebook (.zip)") },
+                                    leadingIcon = { Icon(Icons.Default.Backup, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        backupZipLauncher.launch("Noteflow_Backup.zip")
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Restore Backup (.zip)") },
+                                    leadingIcon = { Icon(Icons.Default.Restore, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        restoreZipLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                                    },
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("M5 | API ${Build.VERSION.SDK_INT} | Links: ${renderedPage?.gotoLinks?.size ?: 0} | ${usedRamMb}MB") },
+                                    enabled = false,
+                                    onClick = {},
+                                )
+                            }
+                        }
+
+                        if (isToolbarVertical) {
+                            IosHorizontalHairline(darkMode = manifest.darkMode, modifier = Modifier.size(width = 24.dp, height = 1.dp))
+                        } else {
+                            IosVerticalHairline(darkMode = manifest.darkMode)
+                        }
+
+                        // Auto-Hide Zen Writing Mode Toggle
+                        IconButton(
+                            onClick = {
+                                performIosTick(hostView)
+                                zenModeEnabled = !zenModeEnabled
+                                scope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    snackbarHostState.showSnackbar(
+                                        if (zenModeEnabled) "Zen Mode ON — chrome fades while writing" else "Zen Mode OFF",
+                                    )
+                                }
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (zenModeEnabled) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = "Toggle Zen Writing Mode",
+                                tint = if (zenModeEnabled) IosColors.accent(manifest.darkMode) else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+
+                        // Setting 1 (Rightmost/Bottom): Rotate Taskbar Orientation (Horizontal <-> Vertical)
+                        IconButton(
+                            onClick = {
+                                performIosTick(hostView)
+                                val nextVertical = !isToolbarVertical
+                                isToolbarVertical = nextVertical
+                                val topPadPx = with(density) { (if (openTabs.isNotEmpty()) 48.dp else 10.dp).toPx() }
+                                val sidePadPx = with(density) { 10.dp.toPx() }
+                                if (nextVertical) {
+                                    // Snap cleanly to left edge or keep current X clamped inside viewport
+                                    val maxX = (rootViewportSize.width - with(density) { 74.dp.toPx() }).coerceAtLeast(sidePadPx)
+                                    val targetX = if (toolbarOffset.x > rootViewportSize.width * 0.45f) maxX else sidePadPx
+                                    toolbarOffset = Offset(targetX, topPadPx)
+                                } else {
+                                    toolbarOffset = Offset(sidePadPx, topPadPx)
+                                }
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (isToolbarVertical) Icons.Default.SwapHoriz else Icons.Default.SwapVert,
+                                contentDescription = if (isToolbarVertical) "Switch to Horizontal Taskbar" else "Switch to Vertical Taskbar",
+                                tint = IosColors.accent(manifest.darkMode),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+
+                        // Setting 2 (Most-Right/Bottom): Drag-to-Move Taskbar Anywhere on Screen (Double-tap resets)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(SquircleShape(10.dp))
+                                .background(IosColors.nested(manifest.darkMode))
+                                .pointerInput(rootViewportSize, toolbarPixelSize, isToolbarVertical) {
+                                    detectTapGestures(
+                                        onDoubleTap = {
+                                            performIosConfirm(hostView)
+                                            val topPadPx = with(density) { (if (openTabs.isNotEmpty()) 48.dp else 10.dp).toPx() }
+                                            val sidePadPx = with(density) { 10.dp.toPx() }
+                                            toolbarOffset = Offset(sidePadPx, topPadPx)
+                                        },
+                                    )
+                                }
+                                .pointerInput(rootViewportSize, toolbarPixelSize, isToolbarVertical) {
+                                    detectDragGestures { change, dragAmount ->
+                                        change.consume()
+                                        val pad = with(density) { 6.dp.toPx() }
+                                        val maxX = (rootViewportSize.width - toolbarPixelSize.width - pad).coerceAtLeast(pad)
+                                        val maxY = (rootViewportSize.height - toolbarPixelSize.height - pad).coerceAtLeast(pad)
+                                        toolbarOffset = Offset(
+                                            x = (toolbarOffset.x + dragAmount.x).coerceIn(pad, maxX),
+                                            y = (toolbarOffset.y + dragAmount.y).coerceIn(pad, maxY),
+                                        )
+                                    }
+                                },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.OpenWith,
+                                contentDescription = "Move Taskbar Anywhere (Double-tap to reset)",
+                                tint = IosColors.labelPrimary(manifest.darkMode),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                }
+                if (isToolbarVertical) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 6.dp, vertical = 10.dp),
+                    ) {
+                        renderTaskbarItems()
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        renderTaskbarItems()
+                    }
+                }
+            }
+
             // Bottom-left Zoom / Lock / Page Jump Pill
             BottomStatusPill(
                 zoomPercent = (animatedScale * 100f).roundToInt(),
@@ -3159,6 +3464,7 @@ fun M2NotebookScreen(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(16.dp)
+                    .alpha(chromeAlpha)
                     .zIndex(12f),
             )
 
@@ -3366,6 +3672,7 @@ fun M2NotebookScreen(
                                         backlinks = links,
                                         updatedAtMs = System.currentTimeMillis(),
                                     ),
+                                    notebookId = notebookId,
                                 )
                                 graphRefreshNonce++
                             }
@@ -3445,11 +3752,24 @@ fun M2NotebookScreen(
                 manifest = manifest,
                 searchDb = searchDb,
                 refreshNonce = graphRefreshNonce,
+                notebookId = notebookId,
+                onOpenFlashcards = {
+                    showKnowledgeGraph = false
+                    showFlashcards = true
+                },
                 onJumpToPageIndex = { idx ->
                     jumpToPageIndex(idx)
                     showKnowledgeGraph = false
                 },
                 onDismiss = { showKnowledgeGraph = false },
+            )
+
+            FlashcardStudyOverlay(
+                visible = showFlashcards,
+                notebookId = notebookId,
+                searchDb = searchDb,
+                onReviewsUpdated = { graphRefreshNonce++ },
+                onDismiss = { showFlashcards = false },
             )
 
             ZoomPopoverOverlay(

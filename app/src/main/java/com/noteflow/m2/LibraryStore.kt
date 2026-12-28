@@ -14,7 +14,7 @@ data class LibraryFolder(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val parentFolderId: String? = null,
-    val colorArgb: Int = 0xFF1E88E5.toInt(),
+    val colorArgb: Int = 0xFF007AFF.toInt(),
     val createdAtMs: Long = System.currentTimeMillis(),
 )
 
@@ -24,7 +24,7 @@ data class LibraryNotebookEntry(
     val title: String,
     val folderId: String? = null,
     val isPdfNotebook: Boolean = false,
-    val coverColorArgb: Int = 0xFF39FF14.toInt(),
+    val coverColorArgb: Int = 0xFF007AFF.toInt(),
     val updatedAtMs: Long = System.currentTimeMillis(),
     val lastSyncedAtMs: Long = 0L,
 )
@@ -40,6 +40,7 @@ data class LibraryManifest(
             isPdfNotebook = false,
         ),
     ),
+    val darkMode: Boolean = false,
 )
 
 class LibraryStore(private val context: Context) {
@@ -128,7 +129,7 @@ class LibraryStore(private val context: Context) {
 
     private fun ensureDefaultNotebook(m: LibraryManifest): LibraryManifest {
         return if (m.notebooks.isEmpty() && m.folders.isEmpty()) {
-            LibraryManifest()
+            LibraryManifest(darkMode = m.darkMode)
         } else {
             m
         }

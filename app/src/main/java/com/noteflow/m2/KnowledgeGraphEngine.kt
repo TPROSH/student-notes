@@ -31,6 +31,12 @@ data class KnowledgeNode(
     val tags: List<String> = emptyList(),
     val x: Float = 0f,
     val y: Float = 0f,
+    val importance: Float = 0.5f,   // Normalized PageRank centrality (0.0..1.0)
+    val communityId: Int = 0,       // Label-propagation topic cluster ID
+    val masteryScore: Float = 0f,   // Spaced-repetition mastery (0.0..1.0)
+    val reviewCount: Int = 0,
+    val degree: Int = 0,
+    val sourceNotebookId: String = "",
 )
 
 data class KnowledgeEdge(
@@ -38,19 +44,30 @@ data class KnowledgeEdge(
     val toId: String,
     val kind: GraphEdgeKind,
     val weight: Float = 1f,
+    val relationLabel: String = "",
+    val evidenceSnippet: String = "",
+)
+
+data class GraphStudyInsights(
+    val topHubs: List<KnowledgeNode> = emptyList(),
+    val weakSpots: List<KnowledgeNode> = emptyList(),
+    val isolatedPages: List<KnowledgeNode> = emptyList(),
+    val communityCount: Int = 0,
 )
 
 data class KnowledgeGraphData(
     val nodes: List<KnowledgeNode>,
     val edges: List<KnowledgeEdge>,
+    val insights: GraphStudyInsights = GraphStudyInsights(),
 )
 
 /**
- * 100% Offline Knowledge Graph Builder & Force-Directed Layout Engine (M5).
- * Connects pages via:
- *  1. Explicit [[Page N]] / [[Title]] backlinks
- *  2. Shared #tags (with #tag hub nodes)
- *  3. Local TF-IDF + char 3-gram cosine similarity (100% offline semantic linking)
+ * v1.5.1 100% Offline Knowledge Graph Analytics & Force-Directed Layout Engine.
+ * - Combines [[Backlinks]], #Tags, TF-IDF + char 3-gram semantic links, and SQLite KRG triples
+ * - Computes offline PageRank centrality (importance) so core study hubs stand out visually
+ * - Runs Label-Propagation community detection to group related lecture topics
+ * - Generates Study Insights: Top Hubs, Weak/Unreviewed Concepts, and Isolated Pages
+ * - Community-aware force-directed layout on Dispatchers.Default
  */
 object KnowledgeGraphEngine {
 
@@ -59,8 +76,11 @@ object KnowledgeGraphEngine {
         indexedRecords: List<PageIndexRecord>,
         persistedNodes: List<KrgNodeRecord> = emptyList(),
         persistedEdges: List<KrgEdgeRecord> = emptyList(),
+        includeGlobalLibrary: Boolean = false,
+        currentNotebookId: String = "",
     ): KnowledgeGraphData {
         val byPageId = indexedRecords.associateBy { it.pageId }
+        val persistedById = persistedNodes.associateBy { it.id }
         val nodes = mutableListOf<KnowledgeNode>()
         val edges = mutableListOf<KnowledgeEdge>()
 
@@ -80,6 +100,7 @@ object KnowledgeGraphEngine {
                     updatedAtMs = 0L,
                 )
                 pageNodes += idx to effective
+                val kn = persistedById["page:${page.id}"]
                 nodes += KnowledgeNode(
                     id = "page:${page.id}",
                     label = "P${idx + 1}: ${effective.title.take(18)}",
@@ -89,6 +110,8 @@ object KnowledgeGraphEngine {
                     preview = effective.recognizedText,
                     latexEquations = effective.latexEquations,
                     tags = effective.tags,
+                    masteryScore = kn?.masteryScore ?: 0f,
+                    reviewCount = kn?.reviewCount ?: 0,
                 )
             }
         }
@@ -104,16 +127,20 @@ object KnowledgeGraphEngine {
                         toId = "tag:$clean",
                         kind = GraphEdgeKind.SHARED_TAG,
                         weight = 0.85f,
+                        relationLabel = "TAGGED",
                     )
                 }
             }
         }
         tagSet.forEach { tag ->
+            val kn = persistedById["tag:$tag"]
             nodes += KnowledgeNode(
                 id = "tag:$tag",
                 label = "#$tag",
                 kind = GraphNodeKind.TAG,
                 preview = "Pages tagged #$tag",
+                masteryScore = kn?.masteryScore ?: 0f,
+                reviewCount = kn?.reviewCount ?: 0,
             )
         }
 
@@ -133,6 +160,7 @@ object KnowledgeGraphEngine {
                         toId = "page:${targetPair.second.pageId}",
                         kind = GraphEdgeKind.BACKLINK,
                         weight = 1.0f,
+                        relationLabel = "LINKS TO",
                     )
                 }
             }
@@ -142,33 +170,43 @@ object KnowledgeGraphEngine {
             val combined = "${rec.title} ${rec.recognizedText} ${rec.latexEquations} ${rec.tags.joinToString(" ")}"
             rec.pageId to buildTermVector(combined)
         }
+        val denseVectors = pageNodes.associate { (_, rec) ->
+            val combined = "${rec.title} ${rec.recognizedText} ${rec.latexEquations} ${rec.tags.joinToString(" ")}"
+            rec.pageId to OfflineSemanticEmbedder.embed(combined)
+        }
         for (i in pageNodes.indices) {
             for (j in (i + 1) until pageNodes.size) {
                 val idA = pageNodes[i].second.pageId
                 val idB = pageNodes[j].second.pageId
-                val sim = cosineSimilarity(vectors[idA].orEmpty(), vectors[idB].orEmpty())
-                if (sim >= 0.14f) {
+                val lexSim = cosineSimilarity(vectors[idA].orEmpty(), vectors[idB].orEmpty())
+                val denseSim = OfflineSemanticEmbedder.cosine(
+                    denseVectors[idA] ?: FloatArray(0),
+                    denseVectors[idB] ?: FloatArray(0),
+                ).coerceAtLeast(0f)
+                val sim = (0.55f * denseSim + 0.45f * lexSim).coerceIn(0f, 1f)
+                if (sim >= 0.16f) {
                     edges += KnowledgeEdge(
                         fromId = "page:$idA",
                         toId = "page:$idB",
                         kind = GraphEdgeKind.SEMANTIC,
-                        weight = sim.coerceIn(0.14f, 1f),
+                        weight = sim.coerceIn(0.16f, 1f),
+                        relationLabel = "SEMANTIC ${(sim * 100).toInt()}%",
                     )
                 }
             }
         }
 
-        // Merge persisted SQLite KRG CONCEPT & FORMULA nodes + typed semantic triples
+        // Merge persisted SQLite KRG nodes + typed semantic triples (optionally across Whole Library!)
         val pageIdSet = pageNodes.map { it.second.pageId }.toSet()
         val existingNodeIds = nodes.map { it.id }.toMutableSet()
         persistedNodes.forEach { kn ->
             if (kn.isDeleted || kn.id in existingNodeIds) return@forEach
-            if (kn.sourcePageId.isNotBlank() && kn.sourcePageId !in pageIdSet) return@forEach
+            if (!includeGlobalLibrary && kn.sourcePageId.isNotBlank() && kn.sourcePageId !in pageIdSet) return@forEach
             val mappedKind = when (kn.type) {
                 KrgNodeType.CONCEPT, KrgNodeType.ENTITY -> GraphNodeKind.CONCEPT
                 KrgNodeType.FORMULA -> GraphNodeKind.FORMULA
                 KrgNodeType.TAG -> GraphNodeKind.TAG
-                KrgNodeType.NOTE -> return@forEach
+                KrgNodeType.NOTE -> if (includeGlobalLibrary) GraphNodeKind.PAGE else return@forEach
             }
             val srcPageIdx = pageNodes.firstOrNull { it.second.pageId == kn.sourcePageId }?.first
             nodes += KnowledgeNode(
@@ -179,8 +217,38 @@ object KnowledgeGraphEngine {
                 pageId = kn.sourcePageId.takeIf { it.isNotBlank() },
                 preview = kn.summary,
                 latexEquations = if (kn.type == KrgNodeType.FORMULA) kn.summary else "",
+                masteryScore = kn.masteryScore,
+                reviewCount = kn.reviewCount,
+                sourceNotebookId = kn.sourceNoteId,
             )
             existingNodeIds += kn.id
+        }
+
+        // In Whole Library mode, also add cross-notebook dense semantic bridges between concept/page nodes
+        if (includeGlobalLibrary) {
+            val crossCandidates = nodes.filter { it.kind == GraphNodeKind.PAGE || it.kind == GraphNodeKind.CONCEPT }.take(45)
+            val crossVecs = crossCandidates.associate { it.id to OfflineSemanticEmbedder.embed("${it.label} ${it.preview} ${it.latexEquations}") }
+            val existingPairs = edges.map { if (it.fromId < it.toId) "${it.fromId}|${it.toId}" else "${it.toId}|${it.fromId}" }.toMutableSet()
+            for (i in crossCandidates.indices) {
+                for (j in (i + 1) until crossCandidates.size) {
+                    val a = crossCandidates[i]
+                    val b = crossCandidates[j]
+                    if (a.sourceNotebookId.isNotBlank() && a.sourceNotebookId == b.sourceNotebookId) continue
+                    val pairKey = if (a.id < b.id) "${a.id}|${b.id}" else "${b.id}|${a.id}"
+                    if (pairKey in existingPairs) continue
+                    val sim = OfflineSemanticEmbedder.cosine(crossVecs[a.id] ?: FloatArray(0), crossVecs[b.id] ?: FloatArray(0))
+                    if (sim >= 0.42f) {
+                        existingPairs += pairKey
+                        edges += KnowledgeEdge(
+                            fromId = a.id,
+                            toId = b.id,
+                            kind = GraphEdgeKind.SEMANTIC,
+                            weight = sim.coerceIn(0.42f, 1f),
+                            relationLabel = "CROSS-NOTE ${(sim * 100).toInt()}%",
+                        )
+                    }
+                }
+            }
         }
         val existingEdgeKeys = edges.map { "${it.fromId}->${it.toId}:${it.kind}" }.toMutableSet()
         persistedEdges.forEach { ke ->
@@ -198,12 +266,143 @@ object KnowledgeGraphEngine {
                     toId = ke.targetNodeId,
                     kind = edgeKind,
                     weight = ke.weight.coerceIn(0.3f, 1.0f),
+                    relationLabel = ke.relationType.name.replace('_', ' '),
+                    evidenceSnippet = ke.evidenceSnippet,
                 )
             }
         }
 
-        val laidOut = computeForceLayout(nodes, edges)
-        return KnowledgeGraphData(nodes = laidOut, edges = edges)
+        // Analytics Pass: Degree + PageRank Importance + Label-Propagation Communities
+        val degrees = HashMap<String, Int>(nodes.size)
+        for (e in edges) {
+            degrees[e.fromId] = (degrees[e.fromId] ?: 0) + 1
+            degrees[e.toId] = (degrees[e.toId] ?: 0) + 1
+        }
+        val pageRanks = computePageRank(nodes, edges)
+        val communities = detectCommunities(nodes, edges)
+
+        val enrichedNodes = nodes.mapIndexed { idx, node ->
+            node.copy(
+                importance = pageRanks[idx],
+                communityId = communities[idx],
+                degree = degrees[node.id] ?: 0,
+            )
+        }
+
+        val laidOut = computeForceLayout(enrichedNodes, edges)
+
+        val topHubs = laidOut
+            .sortedByDescending { it.importance }
+            .take(5)
+        val weakSpots = laidOut
+            .filter { it.kind == GraphNodeKind.CONCEPT || it.kind == GraphNodeKind.FORMULA }
+            .sortedWith(compareBy<KnowledgeNode> { it.masteryScore }.thenByDescending { it.importance })
+            .take(6)
+        val isolatedPages = laidOut
+            .filter { it.kind == GraphNodeKind.PAGE && it.degree == 0 }
+            .take(5)
+        val communityCount = laidOut.map { it.communityId }.distinct().size
+
+        return KnowledgeGraphData(
+            nodes = laidOut,
+            edges = edges,
+            insights = GraphStudyInsights(
+                topHubs = topHubs,
+                weakSpots = weakSpots,
+                isolatedPages = isolatedPages,
+                communityCount = communityCount,
+            ),
+        )
+    }
+
+    /**
+     * Fast undirected weighted PageRank (18 iterations) normalized to 0.0..1.0.
+     */
+    private fun computePageRank(nodes: List<KnowledgeNode>, edges: List<KnowledgeEdge>): FloatArray {
+        val n = nodes.size
+        if (n == 0) return FloatArray(0)
+        val idxById = nodes.mapIndexed { i, node -> node.id to i }.toMap()
+        val adj = Array(n) { ArrayList<Pair<Int, Float>>() }
+        val weightSum = FloatArray(n)
+        for (e in edges) {
+            val u = idxById[e.fromId] ?: continue
+            val v = idxById[e.toId] ?: continue
+            if (u == v) continue
+            val w = e.weight.coerceAtLeast(0.1f)
+            adj[u].add(v to w)
+            adj[v].add(u to w)
+            weightSum[u] += w
+            weightSum[v] += w
+        }
+        var rank = FloatArray(n) { 1f / n }
+        var next = FloatArray(n)
+        val damping = 0.85f
+        val base = (1f - damping) / n
+        repeat(18) {
+            next.fill(base)
+            for (u in 0 until n) {
+                val sumW = weightSum[u]
+                if (sumW <= 0f) continue
+                val share = damping * rank[u] / sumW
+                for ((v, w) in adj[u]) {
+                    next[v] += share * w
+                }
+            }
+            val tmp = rank
+            rank = next
+            next = tmp
+        }
+        val maxR = rank.maxOrNull()?.coerceAtLeast(1e-6f) ?: 1f
+        val minR = rank.minOrNull() ?: 0f
+        val span = (maxR - minR).coerceAtLeast(1e-6f)
+        return FloatArray(n) { i -> ((rank[i] - minR) / span).coerceIn(0f, 1f) }
+    }
+
+    /**
+     * Fast Label-Propagation Community Detection (10 iterations) to cluster related topics.
+     */
+    private fun detectCommunities(nodes: List<KnowledgeNode>, edges: List<KnowledgeEdge>): IntArray {
+        val n = nodes.size
+        if (n == 0) return IntArray(0)
+        val idxById = nodes.mapIndexed { i, node -> node.id to i }.toMap()
+        val adj = Array(n) { ArrayList<Pair<Int, Float>>() }
+        for (e in edges) {
+            val u = idxById[e.fromId] ?: continue
+            val v = idxById[e.toId] ?: continue
+            if (u == v) continue
+            val w = e.weight.coerceAtLeast(0.1f)
+            adj[u].add(v to w)
+            adj[v].add(u to w)
+        }
+        val labels = IntArray(n) { it }
+        val votes = HashMap<Int, Float>(16)
+        repeat(10) {
+            var changed = false
+            for (u in 0 until n) {
+                if (adj[u].isEmpty()) continue
+                votes.clear()
+                for ((v, w) in adj[u]) {
+                    val lbl = labels[v]
+                    votes[lbl] = (votes[lbl] ?: 0f) + w
+                }
+                var bestLabel = labels[u]
+                var bestWeight = -1f
+                for ((lbl, w) in votes) {
+                    if (w > bestWeight || (w == bestWeight && lbl < bestLabel)) {
+                        bestWeight = w
+                        bestLabel = lbl
+                    }
+                }
+                if (bestLabel != labels[u]) {
+                    labels[u] = bestLabel
+                    changed = true
+                }
+            }
+            if (!changed) return@repeat
+        }
+        // Compact community IDs to 0..K-1
+        val remap = LinkedHashMap<Int, Int>()
+        return IntArray(n) { i -> remap.getOrPut(labels[i]) { remap.size } }
     }
 
     private fun buildTermVector(text: String): Map<String, Float> {
@@ -243,7 +442,7 @@ object KnowledgeGraphEngine {
     ): List<KnowledgeNode> {
         if (nodes.isEmpty()) return emptyList()
         val n = nodes.size
-        val radius = max(180f, n * 32f)
+        val radius = max(190f, n * 30f)
         val xs = FloatArray(n) { i ->
             val angle = (2.0 * PI * i / n.coerceAtLeast(1)).toFloat()
             cos(angle) * radius
@@ -255,17 +454,20 @@ object KnowledgeGraphEngine {
         val indexById = nodes.mapIndexed { idx, node -> node.id to idx }.toMap()
         val dx = FloatArray(n)
         val dy = FloatArray(n)
-        val k = 175f
+        val k = 185f
 
-        repeat(48) { iter ->
+        repeat(56) { iter ->
             dx.fill(0f)
             dy.fill(0f)
             for (i in 0 until n) {
                 for (j in (i + 1) until n) {
                     val vx = xs[i] - xs[j]
                     val vy = ys[i] - ys[j]
-                    val dist = sqrt(vx * vx + vy * vy).coerceAtLeast(12f)
-                    val force = (k * k) / dist
+                    val dist = sqrt(vx * vx + vy * vy).coerceAtLeast(14f)
+                    // Slightly gentler repulsion within same topic cluster so clusters group cleanly
+                    val sameCluster = nodes[i].communityId == nodes[j].communityId
+                    val repMult = if (sameCluster) 0.85f else 1.15f
+                    val force = ((k * k) / dist) * repMult
                     val fx = (vx / dist) * force
                     val fy = (vy / dist) * force
                     dx[i] += fx
@@ -279,7 +481,7 @@ object KnowledgeGraphEngine {
                 val v = indexById[e.toId] ?: continue
                 val vx = xs[u] - xs[v]
                 val vy = ys[u] - ys[v]
-                val dist = sqrt(vx * vx + vy * vy).coerceAtLeast(12f)
+                val dist = sqrt(vx * vx + vy * vy).coerceAtLeast(14f)
                 val force = ((dist * dist) / k) * (0.45f + 0.55f * e.weight)
                 val fx = (vx / dist) * force
                 val fy = (vy / dist) * force
@@ -288,7 +490,7 @@ object KnowledgeGraphEngine {
                 dx[v] += fx
                 dy[v] += fy
             }
-            val temp = 28f * (1f - iter / 52f)
+            val temp = 30f * (1f - iter / 60f)
             for (i in 0 until n) {
                 dx[i] -= xs[i] * 0.04f
                 dy[i] -= ys[i] * 0.04f

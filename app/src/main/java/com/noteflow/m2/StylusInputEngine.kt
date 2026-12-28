@@ -1,5 +1,6 @@
 package com.noteflow.m2
 
+import android.graphics.RectF
 import android.os.Build
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -165,6 +166,7 @@ class OneEuroFilter2D(
  * Tracks stylus hover/active state, rejects oversized palm contacts (touchMajor > 115px),
  * drops Android 13+ FLAG_CANCELED palm events, and remembers rejected palm pointer IDs
  * until lifted so resting the palm while writing never leaves stray marks or accidental scrolls.
+ * v1.6.0: Always exempts touches landing inside the movable/rotatable floating taskbar bounds.
  */
 class MotoPalmRejectionGuard {
     private var isStylusDownOrHovering = false
@@ -196,6 +198,7 @@ class MotoPalmRejectionGuard {
         isOverlayOpen: Boolean,
         canvasTopY: Float,
         screenHeight: Int,
+        toolbarBounds: RectF? = null,
     ): Boolean {
         val action = ev.actionMasked
 
@@ -232,6 +235,18 @@ class MotoPalmRejectionGuard {
 
         if (!stylusOnlyMode || isOverlayOpen || canvasTopY <= 0f) {
             return false
+        }
+
+        // 2b. Never block touches targeting the movable/rotatable floating taskbar!
+        if (toolbarBounds != null && !toolbarBounds.isEmpty) {
+            val pad = 12f
+            if (ev.rawX >= toolbarBounds.left - pad &&
+                ev.rawX <= toolbarBounds.right + pad &&
+                ev.rawY >= toolbarBounds.top - pad &&
+                ev.rawY <= toolbarBounds.bottom + pad
+            ) {
+                return false
+            }
         }
 
         val bottomSafeZone = screenHeight - 130f

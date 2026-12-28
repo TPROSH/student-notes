@@ -29,6 +29,11 @@ enum class KrgRelationType {
     RELATES_TO,
     MENTIONED_IN,
     DERIVED_FROM,
+    PREREQUISITE_OF,
+    IMPLEMENTS,
+    CONTRASTS_WITH,
+    DEFINED_AS,
+    PROPORTIONAL_TO,
 }
 
 @Serializable
@@ -42,6 +47,11 @@ data class KrgNodeRecord(
     val sourcePageId: String = "",
     val updatedAtMs: Long = System.currentTimeMillis(),
     val isDeleted: Boolean = false,
+    val confidence: Float = 0.85f,
+    val masteryScore: Float = 0.0f,
+    val reviewCount: Int = 0,
+    val lastReviewedMs: Long = 0L,
+    val validFromMs: Long = 0L,
 )
 
 @Serializable
@@ -54,21 +64,25 @@ data class KrgEdgeRecord(
     val evidenceSnippet: String = "",
     val updatedAtMs: Long = System.currentTimeMillis(),
     val isDeleted: Boolean = false,
+    val confidence: Float = 0.85f,
+    val validFromMs: Long = 0L,
 )
 
 @Serializable
 data class KrgExportDocument(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val lastModifiedMs: Long = System.currentTimeMillis(),
     val nodes: List<KrgNodeRecord> = emptyList(),
     val edges: List<KrgEdgeRecord> = emptyList(),
 )
 
 /**
- * Persistent SQLite Knowledge Representation Graph (KRG) Store & Offline Triple Extractor.
- * Stores typed property-graph nodes (`kg_nodes`), semantic edges (`kg_edges` with indices),
- * and Drive sync metadata (`kg_sync_state`). Supports deterministic `knowledge_graph.json`
- * serialization and timestamp-based conflict-resolution merges with soft-delete tombstones.
+ * v1.5.1 Persistent SQLite Knowledge Representation Graph (KRG) Store & Offline Triple Extractor.
+ * - Schema v2 with bi-temporal provenance, confidence, and spaced-repetition mastery scores
+ * - Entity resolution (plural normalization + acronym canonicalization + alias merging)
+ * - 12 typed academic/engineering semantic relation patterns
+ * - Native SQLite WITH RECURSIVE multi-hop neighborhood & shortest-path traversal
+ * - Deterministic `knowledge_graph.json` export & timestamped conflict-resolution merge
  */
 class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
     context.applicationContext,
@@ -78,7 +92,7 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
 ) {
     companion object {
         private const val DB_NAME = "student_notes_krg_v1.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
 
         private val json = Json {
             ignoreUnknownKeys = true
@@ -91,22 +105,59 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
             "page", "note", "notes", "ruled", "blank", "using", "where", "which", "have",
             "been", "will", "would", "could", "should", "about", "there", "their", "these",
             "those", "over", "under", "between", "through", "during", "before", "after",
+            "here", "such", "also", "more", "most", "some", "each", "only", "both",
+        )
+
+        private val ACRONYM_ALIASES = mapOf(
+            "k_v_l" to "kvl",
+            "k_c_l" to "kcl",
+            "p_i_d" to "pid",
+            "l_t_i" to "lti",
+            "m_p_c" to "mpc",
+            "d_f_t" to "dft",
+            "f_f_t" to "fft",
+            "e_m_f" to "emf",
+            "m_m_f" to "mmf",
+            "r_m_s" to "rms",
+            "b_j_t" to "bjt",
+            "m_o_s_f_e_t" to "mosfet",
         )
 
         private val TRIPLE_PATTERNS: List<Pair<Regex, KrgRelationType>> = listOf(
-            Regex("""([A-Za-z][A-Za-z0-9\s\-]{2,32})\s+(?:is\s+a|is\s+an|are)\s+([A-Za-z][A-Za-z0-9\s\-]{2,32})""", RegexOption.IGNORE_CASE) to KrgRelationType.IS_A,
-            Regex("""([A-Za-z][A-Za-z0-9\s\-]{2,32})\s+(?:causes|leads\s+to|produces|->|=>)\s+([A-Za-z][A-Za-z0-9\s\-]{2,32})""", RegexOption.IGNORE_CASE) to KrgRelationType.CAUSES,
-            Regex("""([A-Za-z][A-Za-z0-9\s\-]{2,32})\s+(?:depends\s+on|requires|needs)\s+([A-Za-z][A-Za-z0-9\s\-]{2,32})""", RegexOption.IGNORE_CASE) to KrgRelationType.DEPENDS_ON,
-            Regex("""([A-Za-z][A-Za-z0-9\s\-]{2,32})\s+(?:is\s+part\s+of|belongs\s+to|contains)\s+([A-Za-z][A-Za-z0-9\s\-]{2,32})""", RegexOption.IGNORE_CASE) to KrgRelationType.PART_OF,
-            Regex("""([A-Za-z][A-Za-z0-9\s\-]{2,32})\s+(?:derived\s+from|follows\s+from)\s+([A-Za-z][A-Za-z0-9\s\-]{2,32})""", RegexOption.IGNORE_CASE) to KrgRelationType.DERIVED_FROM,
+            Regex("""([A-Za-z][A-Za-z0-9\s\-]{2,34})\s+(?:is\s+defined\s+as|defined\s+as|equals|means)\s+([A-Za-z][A-Za-z0-9\s\-]{2,34})""", RegexOption.IGNORE_CASE) to KrgRelationType.DEFINED_AS,
+            Regex("""([A-Za-z][A-Za-z0-9\s\-]{2,34})\s+(?:is\s+a|is\s+an|are)\s+([A-Za-z][A-Za-z0-9\s\-]{2,34})""", RegexOption.IGNORE_CASE) to KrgRelationType.IS_A,
+            Regex("""([A-Za-z][A-Za-z0-9\s\-]{2,34})\s+(?:causes|leads\s+to|produces|induces|generates|->|=>)\s+([A-Za-z][A-Za-z0-9\s\-]{2,34})""", RegexOption.IGNORE_CASE) to KrgRelationType.CAUSES,
+            Regex("""([A-Za-z][A-Za-z0-9\s\-]{2,34})\s+(?:depends\s+on|requires|needs|relies\s+on)\s+([A-Za-z][A-Za-z0-9\s\-]{2,34})""", RegexOption.IGNORE_CASE) to KrgRelationType.DEPENDS_ON,
+            Regex("""([A-Za-z][A-Za-z0-9\s\-]{2,34})\s+(?:is\s+part\s+of|belongs\s+to|contains|consists\s+of)\s+([A-Za-z][A-Za-z0-9\s\-]{2,34})""", RegexOption.IGNORE_CASE) to KrgRelationType.PART_OF,
+            Regex("""([A-Za-z][A-Za-z0-9\s\-]{2,34})\s+(?:derived\s+from|follows\s+from|comes\s+from)\s+([A-Za-z][A-Za-z0-9\s\-]{2,34})""", RegexOption.IGNORE_CASE) to KrgRelationType.DERIVED_FROM,
+            Regex("""([A-Za-z][A-Za-z0-9\s\-]{2,34})\s+(?:is\s+proportional\s+to|proportional\s+to|varies\s+with)\s+([A-Za-z][A-Za-z0-9\s\-]{2,34})""", RegexOption.IGNORE_CASE) to KrgRelationType.PROPORTIONAL_TO,
+            Regex("""([A-Za-z][A-Za-z0-9\s\-]{2,34})\s+(?:contrasts\s+with|unlike|versus|vs\.?|differs\s+from)\s+([A-Za-z][A-Za-z0-9\s\-]{2,34})""", RegexOption.IGNORE_CASE) to KrgRelationType.CONTRASTS_WITH,
+            Regex("""([A-Za-z][A-Za-z0-9\s\-]{2,34})\s+(?:implements|uses|applies|solves)\s+([A-Za-z][A-Za-z0-9\s\-]{2,34})""", RegexOption.IGNORE_CASE) to KrgRelationType.IMPLEMENTS,
+            Regex("""([A-Za-z][A-Za-z0-9\s\-]{2,34})\s+(?:prerequisite\s+for|precedes|prepares\s+for)\s+([A-Za-z][A-Za-z0-9\s\-]{2,34})""", RegexOption.IGNORE_CASE) to KrgRelationType.PREREQUISITE_OF,
         )
 
-        fun canonicalSlug(raw: String): String =
-            raw.trim()
+        /**
+         * Entity-resolving canonical slug: normalizes case, acronyms (P.I.D. -> pid),
+         * and regular English plurals (transformers -> transformer, equations -> equation)
+         * so equivalent concepts merge into one node.
+         */
+        fun canonicalSlug(raw: String): String {
+            var s = raw.trim()
                 .lowercase(Locale.US)
                 .replace(Regex("[^a-z0-9]+"), "_")
                 .trim('_')
                 .take(48)
+            ACRONYM_ALIASES[s]?.let { return it }
+            if (s.length >= 5) {
+                s = when {
+                    s.endsWith("ies") -> s.dropLast(3) + "y"
+                    s.endsWith("ses") || s.endsWith("xes") || s.endsWith("ches") -> s.dropLast(2)
+                    s.endsWith("s") && !s.endsWith("ss") && !s.endsWith("us") && !s.endsWith("is") -> s.dropLast(1)
+                    else -> s
+                }
+            }
+            return s
+        }
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -121,7 +172,12 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
                 source_note_id TEXT NOT NULL,
                 source_page_id TEXT NOT NULL,
                 updated_at_ms INTEGER NOT NULL,
-                is_deleted INTEGER NOT NULL DEFAULT 0
+                is_deleted INTEGER NOT NULL DEFAULT 0,
+                confidence REAL NOT NULL DEFAULT 0.85,
+                mastery_score REAL NOT NULL DEFAULT 0.0,
+                review_count INTEGER NOT NULL DEFAULT 0,
+                last_reviewed_ms INTEGER NOT NULL DEFAULT 0,
+                valid_from_ms INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent(),
         )
@@ -135,12 +191,15 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
                 weight REAL NOT NULL,
                 evidence_snippet TEXT NOT NULL,
                 updated_at_ms INTEGER NOT NULL,
-                is_deleted INTEGER NOT NULL DEFAULT 0
+                is_deleted INTEGER NOT NULL DEFAULT 0,
+                confidence REAL NOT NULL DEFAULT 0.85,
+                valid_from_ms INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent(),
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_kg_edges_src ON kg_edges(source_node_id)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_kg_edges_dst ON kg_edges(target_node_id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_kg_edges_rel ON kg_edges(relation_type)")
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS kg_sync_state (
@@ -154,11 +213,26 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         onCreate(db)
+        if (oldVersion < 2) {
+            val alterStmts = listOf(
+                "ALTER TABLE kg_nodes ADD COLUMN confidence REAL NOT NULL DEFAULT 0.85",
+                "ALTER TABLE kg_nodes ADD COLUMN mastery_score REAL NOT NULL DEFAULT 0.0",
+                "ALTER TABLE kg_nodes ADD COLUMN review_count INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE kg_nodes ADD COLUMN last_reviewed_ms INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE kg_nodes ADD COLUMN valid_from_ms INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE kg_edges ADD COLUMN confidence REAL NOT NULL DEFAULT 0.85",
+                "ALTER TABLE kg_edges ADD COLUMN valid_from_ms INTEGER NOT NULL DEFAULT 0",
+                "CREATE INDEX IF NOT EXISTS idx_kg_edges_rel ON kg_edges(relation_type)",
+            )
+            for (stmt in alterStmts) {
+                runCatching { db.execSQL(stmt) }
+            }
+        }
     }
 
     /**
      * Extracts canonical NOTE, TAG, FORMULA, and CONCEPT nodes plus typed semantic triples
-     * from a recognized handwritten/typed page and upserts them into SQLite.
+     * from a recognized handwritten/typed page, preserving existing mastery scores on update.
      */
     suspend fun indexPageIntoGraph(
         record: PageIndexRecord,
@@ -174,11 +248,13 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
                 id = noteNodeId,
                 label = record.title.ifBlank { "Page ${record.pageNumber}" },
                 type = KrgNodeType.NOTE,
-                summary = record.recognizedText.take(220),
+                summary = record.recognizedText.take(240),
                 sourceNoteId = notebookId,
                 sourcePageId = record.pageId,
                 updatedAtMs = now,
                 isDeleted = false,
+                confidence = 1.0f,
+                validFromMs = now,
             )
 
             // 1. Explicit #tags -> TAG nodes + MENTIONED_IN edges
@@ -196,6 +272,8 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
                         sourceNoteId = notebookId,
                         sourcePageId = record.pageId,
                         updatedAtMs = now,
+                        confidence = 0.98f,
+                        validFromMs = now,
                     )
                     edgesToUpsert += KrgEdgeRecord(
                         id = "edge:$noteNodeId:MENTIONED_IN:$tagId",
@@ -205,6 +283,8 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
                         weight = 0.85f,
                         evidenceSnippet = "#$clean",
                         updatedAtMs = now,
+                        confidence = 0.98f,
+                        validFromMs = now,
                     )
                 }
             }
@@ -215,7 +295,7 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
                 .map { it.trim() }
                 .filter { it.length >= 3 }
                 .distinct()
-                .take(6)
+                .take(8)
                 .forEach { eq ->
                     val slug = canonicalSlug(eq).ifBlank { eq.hashCode().toUInt().toString(16) }
                     val formulaId = "formula:$slug"
@@ -227,15 +307,19 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
                         sourceNoteId = notebookId,
                         sourcePageId = record.pageId,
                         updatedAtMs = now,
+                        confidence = 0.92f,
+                        validFromMs = now,
                     )
                     edgesToUpsert += KrgEdgeRecord(
                         id = "edge:$formulaId:DERIVED_FROM:$noteNodeId",
                         sourceNodeId = formulaId,
                         targetNodeId = noteNodeId,
                         relationType = KrgRelationType.DERIVED_FROM,
-                        weight = 0.9f,
+                        weight = 0.92f,
                         evidenceSnippet = eq.take(80),
                         updatedAtMs = now,
+                        confidence = 0.92f,
+                        validFromMs = now,
                     )
                 }
 
@@ -254,6 +338,8 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
                         sourceNoteId = notebookId,
                         sourcePageId = record.pageId,
                         updatedAtMs = now,
+                        confidence = 0.96f,
+                        validFromMs = now,
                     )
                     edgesToUpsert += KrgEdgeRecord(
                         id = "edge:$noteNodeId:RELATES_TO:$conceptId",
@@ -263,16 +349,18 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
                         weight = 0.95f,
                         evidenceSnippet = "[[$clean]]",
                         updatedAtMs = now,
+                        confidence = 0.96f,
+                        validFromMs = now,
                     )
                 }
             }
 
-            // 4. Lightweight offline semantic triple extraction from handwritten/typed sentences
+            // 4. Offline semantic triple extraction across 12 academic/engineering relation patterns
             val sentences = record.recognizedText
                 .split(Regex("[.\n;]+"))
                 .map { it.trim() }
-                .filter { it.length in 8..160 }
-                .take(24)
+                .filter { it.length in 8..180 }
+                .take(32)
 
             for (sentence in sentences) {
                 for ((pattern, relType) in TRIPLE_PATTERNS) {
@@ -292,29 +380,35 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
                             label = subjRaw.take(26),
                             type = KrgNodeType.CONCEPT,
                             aliases = listOf(subjRaw.lowercase(Locale.US)),
-                            summary = sentence.take(140),
+                            summary = sentence.take(160),
                             sourceNoteId = notebookId,
                             sourcePageId = record.pageId,
                             updatedAtMs = now,
+                            confidence = 0.84f,
+                            validFromMs = now,
                         )
                         nodesToUpsert += KrgNodeRecord(
                             id = objId,
                             label = objRaw.take(26),
                             type = KrgNodeType.CONCEPT,
                             aliases = listOf(objRaw.lowercase(Locale.US)),
-                            summary = sentence.take(140),
+                            summary = sentence.take(160),
                             sourceNoteId = notebookId,
                             sourcePageId = record.pageId,
                             updatedAtMs = now,
+                            confidence = 0.84f,
+                            validFromMs = now,
                         )
                         edgesToUpsert += KrgEdgeRecord(
                             id = "edge:$subjId:${relType.name}:$objId",
                             sourceNodeId = subjId,
                             targetNodeId = objId,
                             relationType = relType,
-                            weight = 0.9f,
+                            weight = 0.90f,
                             evidenceSnippet = sentence.take(120),
                             updatedAtMs = now,
+                            confidence = 0.84f,
+                            validFromMs = now,
                         )
                         edgesToUpsert += KrgEdgeRecord(
                             id = "edge:$subjId:MENTIONED_IN:$noteNodeId",
@@ -324,19 +418,136 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
                             weight = 0.72f,
                             evidenceSnippet = sentence.take(90),
                             updatedAtMs = now,
+                            confidence = 0.88f,
+                            validFromMs = now,
                         )
                     }
                 }
             }
 
-            upsertBatch(nodesToUpsert, edgesToUpsert)
+            upsertBatchPreservingMastery(nodesToUpsert, edgesToUpsert)
         }
     }
 
     /**
-     * Marks a deleted page's NOTE node and incident edges with tombstones (`is_deleted = 1`)
-     * so Drive sync propagates deletions cleanly instead of resurrecting stale nodes.
+     * Active-Recall Spaced Repetition update: records whether the student recalled a concept/formula
+     * and updates its mastery_score (0.0..1.0) in SQLite.
      */
+    suspend fun recordNodeReview(
+        nodeId: String,
+        remembered: Boolean,
+    ): Float = recordNodeReviewQuality(nodeId, if (remembered) 2 else 0)
+
+    /**
+     * 4-level FSRS-inspired Active-Recall update:
+     * quality: 0 = Again, 1 = Hard, 2 = Good, 3 = Easy.
+     */
+    suspend fun recordNodeReviewQuality(
+        nodeId: String,
+        quality: Int,
+    ): Float = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val q = quality.coerceIn(0, 3)
+        var nextMastery = when (q) {
+            0 -> 0.08f
+            1 -> 0.22f
+            2 -> 0.42f
+            else -> 0.65f
+        }
+        var nextCount = 1
+        runCatching {
+            val db = writableDatabase
+            db.rawQuery(
+                "SELECT mastery_score, review_count FROM kg_nodes WHERE id = ? LIMIT 1",
+                arrayOf(nodeId),
+            ).use { c ->
+                if (c.moveToFirst()) {
+                    val cur = c.getFloat(0)
+                    val cnt = c.getInt(1)
+                    nextMastery = when (q) {
+                        0 -> (cur * 0.55f).coerceIn(0f, 1f)
+                        1 -> (cur + 0.12f * (1f - cur)).coerceIn(0f, 1f)
+                        2 -> (cur + 0.28f * (1f - cur) + 0.12f).coerceIn(0f, 1f)
+                        else -> (cur + 0.45f * (1f - cur) + 0.18f).coerceIn(0f, 1f)
+                    }
+                    nextCount = cnt + 1
+                }
+            }
+            val cv = ContentValues().apply {
+                put("mastery_score", nextMastery)
+                put("review_count", nextCount)
+                put("last_reviewed_ms", now)
+                put("updated_at_ms", now)
+            }
+            db.update("kg_nodes", cv, "id = ?", arrayOf(nodeId))
+        }
+        nextMastery
+    }
+
+    /**
+     * Returns FSRS-prioritized FORMULA & CONCEPT flashcards (optionally scoped to one notebook).
+     * Nodes with lower mastery and older review timestamps appear first.
+     */
+    suspend fun getFlashcardCandidates(
+        notebookId: String? = null,
+        limit: Int = 60,
+    ): List<KrgNodeRecord> = withContext(Dispatchers.IO) {
+        val all = getAllNodesInternal(includeDeleted = false, limit = 800)
+        val scoped = if (notebookId.isNullOrBlank()) {
+            all
+        } else {
+            all.filter { it.sourceNoteId == notebookId || it.sourceNoteId.isBlank() }
+        }
+        val primary = scoped.filter {
+            (it.type == KrgNodeType.FORMULA || it.type == KrgNodeType.CONCEPT) &&
+                it.label.isNotBlank()
+        }
+        val pool = if (primary.isNotEmpty()) primary else scoped.filter { it.type == KrgNodeType.NOTE && it.summary.isNotBlank() }
+        val now = System.currentTimeMillis()
+        pool.sortedBy { node ->
+            val daysSince = if (node.lastReviewedMs <= 0L) 30f else ((now - node.lastReviewedMs) / 86_400_000f).coerceIn(0f, 30f)
+            // Lower score = higher urgency
+            node.masteryScore - (daysSince * 0.03f)
+        }.take(limit)
+    }
+
+    /**
+     * Native SQLite WITH RECURSIVE k-hop neighborhood query (undirected across active edges).
+     * Returns a map of reachable nodeId -> hopDistance (0 for startNodeId, 1..maxHops).
+     */
+    suspend fun findKHopNeighborhood(
+        startNodeId: String,
+        maxHops: Int = 2,
+    ): Map<String, Int> = withContext(Dispatchers.IO) {
+        val result = LinkedHashMap<String, Int>()
+        result[startNodeId] = 0
+        runCatching {
+            val sql = """
+                WITH RECURSIVE reach(node_id, depth) AS (
+                    SELECT ?, 0
+                    UNION
+                    SELECT
+                        CASE WHEN e.source_node_id = r.node_id THEN e.target_node_id ELSE e.source_node_id END,
+                        r.depth + 1
+                    FROM reach r
+                    JOIN kg_edges e
+                        ON e.is_deleted = 0
+                        AND (e.source_node_id = r.node_id OR e.target_node_id = r.node_id)
+                    WHERE r.depth < ?
+                )
+                SELECT node_id, MIN(depth) AS min_depth
+                FROM reach
+                GROUP BY node_id
+            """.trimIndent()
+            readableDatabase.rawQuery(sql, arrayOf(startNodeId, maxHops.coerceIn(1, 4).toString())).use { c ->
+                while (c.moveToNext()) {
+                    result[c.getString(0)] = c.getInt(1)
+                }
+            }
+        }
+        result
+    }
+
     suspend fun markPageDeleted(pageId: String) = withContext(Dispatchers.IO) {
         runCatching {
             val now = System.currentTimeMillis()
@@ -366,17 +577,17 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
         }
     }
 
-    suspend fun getActiveNodes(limit: Int = 200): List<KrgNodeRecord> = withContext(Dispatchers.IO) {
+    suspend fun getActiveNodes(limit: Int = 300): List<KrgNodeRecord> = withContext(Dispatchers.IO) {
         getAllNodesInternal(includeDeleted = false, limit = limit)
     }
 
-    suspend fun getActiveEdges(limit: Int = 400): List<KrgEdgeRecord> = withContext(Dispatchers.IO) {
+    suspend fun getActiveEdges(limit: Int = 600): List<KrgEdgeRecord> = withContext(Dispatchers.IO) {
         getAllEdgesInternal(includeDeleted = false, limit = limit)
     }
 
     suspend fun exportToJson(): String = withContext(Dispatchers.IO) {
         val doc = KrgExportDocument(
-            schemaVersion = 1,
+            schemaVersion = 2,
             lastModifiedMs = System.currentTimeMillis(),
             nodes = getAllNodesInternal(includeDeleted = true, limit = 5000),
             edges = getAllEdgesInternal(includeDeleted = true, limit = 10000),
@@ -384,11 +595,6 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
         json.encodeToString(doc)
     }
 
-    /**
-     * Node- and edge-level conflict resolution using `updatedAtMs` timestamps and
-     * `isDeleted` tombstones: keeps the newer record per `id`, persists the merged
-     * graph into SQLite, and returns the deterministic merged JSON for Drive upload.
-     */
     suspend fun mergeRemoteJson(remoteJson: String): String = withContext(Dispatchers.IO) {
         val remote = runCatching { json.decodeFromString<KrgExportDocument>(remoteJson) }.getOrNull()
         if (remote == null) {
@@ -401,8 +607,15 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
         for (rNode in remote.nodes) {
             val existing = localNodes[rNode.id]
             if (existing == null || rNode.updatedAtMs > existing.updatedAtMs) {
-                localNodes[rNode.id] = rNode
-            } else if (rNode.updatedAtMs == existing.updatedAtMs && rNode.aliases.isNotEmpty()) {
+                val mergedAliases = if (existing != null) (existing.aliases + rNode.aliases).distinct() else rNode.aliases
+                val bestMastery = if (existing != null && rNode.reviewCount < existing.reviewCount) existing.masteryScore else rNode.masteryScore
+                val bestReviews = if (existing != null) maxOf(existing.reviewCount, rNode.reviewCount) else rNode.reviewCount
+                localNodes[rNode.id] = rNode.copy(
+                    aliases = mergedAliases,
+                    masteryScore = bestMastery,
+                    reviewCount = bestReviews,
+                )
+            } else if (rNode.aliases.isNotEmpty()) {
                 localNodes[rNode.id] = existing.copy(aliases = (existing.aliases + rNode.aliases).distinct())
             }
         }
@@ -420,7 +633,7 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
 
         json.encodeToString(
             KrgExportDocument(
-                schemaVersion = 1,
+                schemaVersion = 2,
                 lastModifiedMs = System.currentTimeMillis(),
                 nodes = mergedNodes,
                 edges = mergedEdges,
@@ -440,6 +653,26 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
             }
         }
 
+    private fun upsertBatchPreservingMastery(nodes: List<KrgNodeRecord>, edges: List<KrgEdgeRecord>) {
+        if (nodes.isEmpty() && edges.isEmpty()) return
+        val existingById = getAllNodesInternal(includeDeleted = true, limit = 5000).associateBy { it.id }
+        val enriched = nodes.map { node ->
+            val prev = existingById[node.id]
+            if (prev != null) {
+                node.copy(
+                    aliases = (prev.aliases + node.aliases).distinct(),
+                    masteryScore = prev.masteryScore,
+                    reviewCount = prev.reviewCount,
+                    lastReviewedMs = prev.lastReviewedMs,
+                    validFromMs = if (prev.validFromMs > 0L) prev.validFromMs else node.validFromMs,
+                )
+            } else {
+                node
+            }
+        }
+        upsertBatch(enriched, edges)
+    }
+
     private fun upsertBatch(nodes: List<KrgNodeRecord>, edges: List<KrgEdgeRecord>) {
         if (nodes.isEmpty() && edges.isEmpty()) return
         val db = writableDatabase
@@ -456,6 +689,11 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
                     put("source_page_id", node.sourcePageId)
                     put("updated_at_ms", node.updatedAtMs)
                     put("is_deleted", if (node.isDeleted) 1 else 0)
+                    put("confidence", node.confidence)
+                    put("mastery_score", node.masteryScore)
+                    put("review_count", node.reviewCount)
+                    put("last_reviewed_ms", node.lastReviewedMs)
+                    put("valid_from_ms", node.validFromMs)
                 }
                 db.insertWithOnConflict("kg_nodes", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }
@@ -469,6 +707,8 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
                     put("evidence_snippet", edge.evidenceSnippet)
                     put("updated_at_ms", edge.updatedAtMs)
                     put("is_deleted", if (edge.isDeleted) 1 else 0)
+                    put("confidence", edge.confidence)
+                    put("valid_from_ms", edge.validFromMs)
                 }
                 db.insertWithOnConflict("kg_edges", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }
@@ -478,39 +718,63 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
         }
     }
 
-    private fun getAllNodesInternal(includeDeleted: Boolean, limit: Int): List<KrgNodeRecord> = runCatching {
+    private fun getAllNodesInternal(includeDeleted: Boolean, limit: Int): List<KrgNodeRecord> {
         val out = mutableListOf<KrgNodeRecord>()
-        val where = if (includeDeleted) "" else "WHERE is_deleted = 0"
-        readableDatabase.rawQuery(
-            "SELECT id, label, type, aliases_json, summary, source_note_id, source_page_id, updated_at_ms, is_deleted FROM kg_nodes $where ORDER BY updated_at_ms DESC LIMIT ?",
-            arrayOf(limit.toString()),
+        val where = if (includeDeleted) null else "is_deleted = 0"
+        readableDatabase.query(
+            "kg_nodes",
+            arrayOf(
+                "id", "label", "type", "aliases_json", "summary",
+                "source_note_id", "source_page_id", "updated_at_ms", "is_deleted",
+                "confidence", "mastery_score", "review_count", "last_reviewed_ms", "valid_from_ms",
+            ),
+            where,
+            null,
+            null,
+            null,
+            "updated_at_ms DESC",
+            limit.toString(),
         ).use { c ->
             while (c.moveToNext()) {
-                val aliases = runCatching { json.decodeFromString<List<String>>(c.getString(3).orEmpty()) }
-                    .getOrDefault(emptyList())
                 val type = runCatching { KrgNodeType.valueOf(c.getString(2)) }.getOrDefault(KrgNodeType.CONCEPT)
+                val aliases = runCatching { json.decodeFromString<List<String>>(c.getString(3)) }.getOrDefault(emptyList())
                 out += KrgNodeRecord(
                     id = c.getString(0),
                     label = c.getString(1),
                     type = type,
                     aliases = aliases,
-                    summary = c.getString(4).orEmpty(),
-                    sourceNoteId = c.getString(5).orEmpty(),
-                    sourcePageId = c.getString(6).orEmpty(),
+                    summary = c.getString(4),
+                    sourceNoteId = c.getString(5),
+                    sourcePageId = c.getString(6),
                     updatedAtMs = c.getLong(7),
                     isDeleted = c.getInt(8) != 0,
+                    confidence = c.getFloat(9),
+                    masteryScore = c.getFloat(10),
+                    reviewCount = c.getInt(11),
+                    lastReviewedMs = c.getLong(12),
+                    validFromMs = c.getLong(13),
                 )
             }
         }
-        out
-    }.getOrDefault(emptyList())
+        return out
+    }
 
-    private fun getAllEdgesInternal(includeDeleted: Boolean, limit: Int): List<KrgEdgeRecord> = runCatching {
+    private fun getAllEdgesInternal(includeDeleted: Boolean, limit: Int): List<KrgEdgeRecord> {
         val out = mutableListOf<KrgEdgeRecord>()
-        val where = if (includeDeleted) "" else "WHERE is_deleted = 0"
-        readableDatabase.rawQuery(
-            "SELECT id, source_node_id, target_node_id, relation_type, weight, evidence_snippet, updated_at_ms, is_deleted FROM kg_edges $where ORDER BY updated_at_ms DESC LIMIT ?",
-            arrayOf(limit.toString()),
+        val where = if (includeDeleted) null else "is_deleted = 0"
+        readableDatabase.query(
+            "kg_edges",
+            arrayOf(
+                "id", "source_node_id", "target_node_id", "relation_type",
+                "weight", "evidence_snippet", "updated_at_ms", "is_deleted",
+                "confidence", "valid_from_ms",
+            ),
+            where,
+            null,
+            null,
+            null,
+            "updated_at_ms DESC",
+            limit.toString(),
         ).use { c ->
             while (c.moveToNext()) {
                 val rel = runCatching { KrgRelationType.valueOf(c.getString(3)) }.getOrDefault(KrgRelationType.RELATES_TO)
@@ -520,12 +784,14 @@ class KnowledgeGraphStore(context: Context) : SQLiteOpenHelper(
                     targetNodeId = c.getString(2),
                     relationType = rel,
                     weight = c.getFloat(4),
-                    evidenceSnippet = c.getString(5).orEmpty(),
+                    evidenceSnippet = c.getString(5),
                     updatedAtMs = c.getLong(6),
                     isDeleted = c.getInt(7) != 0,
+                    confidence = c.getFloat(8),
+                    validFromMs = c.getLong(9),
                 )
             }
         }
-        out
-    }.getOrDefault(emptyList())
+        return out
+    }
 }
