@@ -12,7 +12,9 @@ Offline-first 144Hz Android tablet note-taking app tuned for **Moto Pad 60 Pro 1
 
 ### Video Walkthrough (v1.6.2)
 
-[![Student Notes v1.6.2 Walkthrough](docs/screenshots/demo_thumbnail.png)](https://www.youtube.com/@roshf_tech)
+[![Student Notes v1.6.2 Walkthrough](docs/screenshots/demo_thumbnail.png)](https://www.youtube.com/watch?v=L6zF7DdBln4)
+
+> Watch the full walkthrough on YouTube: **[Student Notes v1.6.2 — Free GoodNotes Alternative for Android Tablets](https://www.youtube.com/watch?v=L6zF7DdBln4)** · Channel: [@roshf_tech](https://www.youtube.com/@roshf_tech)
 
 ## Screenshots
 

@@ -6,7 +6,7 @@ echo "=== 1. Rendering 1920x1080 H.264 video via Remotion ==="
 npx remotion render src/index.ts StudentNotesDemo out/student_notes_demo_raw.mp4 \
   --codec=h264 \
   --pixel-format=yuv420p \
-  --audio-bitrate=320k \
+  --audio-bitrate=192k \
   --crf=18 \
   --concurrency=4
 

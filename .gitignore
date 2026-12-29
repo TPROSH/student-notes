@@ -13,10 +13,17 @@ app/build/
 *.zip
 *.jks
 
-# Video studio large media & outputs (never commit raw video/renders)
+# Video studio large media, venv, secrets & outputs (never commit secrets or raw video/renders)
 drive-download-*/
 video_studio/input/
 video_studio/out/
+video_studio/out/*.mp4
 video_studio/node_modules/
 video_studio/public/media/
+video_studio/public/*.mp4
+video_studio/public/*.aac
 video_studio/.remotion/
+video_studio/.venv/
+video_studio/.secrets/
+**/*client_secret*.json
+**/*youtube_token*.json

@@ -6,26 +6,34 @@ export type PaperCutoutProps = {
   subtitle?: string;
   tag?: string;
   accentColor?: string;
+  paperColor?: string;
   x: number; // left px in 1920x1080
   y: number; // top px in 1920x1080
   width?: number;
   rotate?: number; // base degrees
   durationInFrames: number;
   sparkle?: boolean;
+  stamp?: boolean;
   icon?: string;
 };
+
+/** Subtle torn-paper polygon clip-path for tactile cutout edges */
+const TORN_CARD_CLIP =
+  'polygon(0% 1.8%, 4% 0%, 10% 1.2%, 18% 0.2%, 27% 1.4%, 36% 0%, 46% 1.1%, 57% 0.3%, 68% 1.5%, 79% 0%, 89% 1.2%, 96% 0.2%, 100% 2%, 99.3% 18%, 100% 35%, 99.2% 54%, 100% 72%, 99.4% 89%, 100% 98.2%, 94% 100%, 85% 98.6%, 74% 99.8%, 63% 98.4%, 52% 100%, 41% 98.7%, 30% 99.8%, 19% 98.5%, 9% 100%, 0% 98.3%, 0.6% 80%, 0% 62%, 0.7% 44%, 0% 26%)';
 
 export const PaperCutout: React.FC<PaperCutoutProps> = ({
   title,
   subtitle,
   tag,
   accentColor = '#2563EB',
+  paperColor = '#FAF6EE',
   x,
   y,
-  width = 390,
+  width = 410,
   rotate = -2,
   durationInFrames,
   sparkle = false,
+  stamp = false,
   icon,
 }) => {
   const frame = useCurrentFrame();
@@ -34,7 +42,9 @@ export const PaperCutout: React.FC<PaperCutoutProps> = ({
   const enter = spring({
     frame,
     fps,
-    config: { damping: 14, stiffness: 180, mass: 0.8 },
+    config: stamp
+      ? { damping: 10, stiffness: 280, mass: 0.65 }
+      : { damping: 14, stiffness: 190, mass: 0.8 },
   });
 
   const exitFrames = 14;
@@ -45,13 +55,18 @@ export const PaperCutout: React.FC<PaperCutoutProps> = ({
     { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
   );
 
-  const scale = interpolate(enter, [0, 1], [0.78, 1]) * interpolate(exit, [0, 1], [0.92, 1]);
-  const translateY = interpolate(enter, [0, 1], [28, 0]) + interpolate(exit, [0, 1], [-12, 0]);
-  const wobble = Math.sin(frame / 18) * 0.65;
-  const opacity = Math.min(enter * 1.3, exit);
+  const scale = stamp
+    ? interpolate(enter, [0, 1], [1.45, 1]) * interpolate(exit, [0, 1], [0.92, 1])
+    : interpolate(enter, [0, 1], [0.76, 1]) * interpolate(exit, [0, 1], [0.92, 1]);
+
+  const translateY = stamp
+    ? interpolate(exit, [0, 1], [-10, 0])
+    : interpolate(enter, [0, 1], [28, 0]) + interpolate(exit, [0, 1], [-12, 0]);
+  const wobble = Math.sin(frame / 18) * 0.55;
+  const opacity = Math.min(enter * 1.4, exit);
 
   const sparklePop = sparkle
-    ? spring({ frame: frame - 8, fps, config: { damping: 10, stiffness: 200 } })
+    ? spring({ frame: frame - 8, fps, config: { damping: 10, stiffness: 210 } })
     : 0;
 
   return (
@@ -66,39 +81,37 @@ export const PaperCutout: React.FC<PaperCutoutProps> = ({
         opacity,
         zIndex: 40,
         pointerEvents: 'none',
+        filter: 'drop-shadow(0 16px 28px rgba(24, 22, 18, 0.24))',
       }}
     >
       {/* Masking tape strip */}
       <div
         style={{
           position: 'absolute',
-          top: -13,
+          top: -12,
           left: '50%',
           transform: 'translateX(-50%) rotate(-1.5deg)',
-          width: 96,
+          width: 98,
           height: 24,
-          backgroundColor: 'rgba(235, 224, 195, 0.78)',
-          borderLeft: '2px dashed rgba(170, 155, 120, 0.35)',
-          borderRight: '2px dashed rgba(170, 155, 120, 0.35)',
+          backgroundColor: 'rgba(235, 224, 195, 0.82)',
+          borderLeft: '2px dashed rgba(170, 155, 120, 0.4)',
+          borderRight: '2px dashed rgba(170, 155, 120, 0.4)',
           boxShadow: '0 2px 4px rgba(0,0,0,0.08)',
           zIndex: 2,
         }}
       />
 
-      {/* Torn/tactile paper card */}
+      {/* Torn craft-paper card */}
       <div
         style={{
           position: 'relative',
-          backgroundColor: '#FAF8F4',
-          borderRadius: 10,
-          padding: '22px 24px 20px 24px',
-          border: '1.5px solid rgba(30, 30, 34, 0.14)',
-          boxShadow:
-            '0 18px 36px rgba(24, 22, 18, 0.22), 0 4px 10px rgba(24, 22, 18, 0.10)',
+          backgroundColor: paperColor,
+          clipPath: TORN_CARD_CLIP,
+          padding: '24px 26px 22px 26px',
+          border: stamp ? `3px solid ${accentColor}` : '1.5px solid rgba(30, 30, 34, 0.14)',
           fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
-          backgroundImage:
-            'radial-gradient(rgba(30,30,34,0.04) 1px, transparent 0)',
-          backgroundSize: '18px 18px',
+          backgroundImage: 'radial-gradient(rgba(30,30,34,0.045) 1px, transparent 0)',
+          backgroundSize: '16px 16px',
         }}
       >
         {tag && (
@@ -107,7 +120,7 @@ export const PaperCutout: React.FC<PaperCutoutProps> = ({
               display: 'inline-flex',
               alignItems: 'center',
               gap: 6,
-              padding: '4px 10px',
+              padding: '4px 11px',
               borderRadius: 999,
               backgroundColor: accentColor,
               color: '#FFFFFF',
@@ -125,11 +138,11 @@ export const PaperCutout: React.FC<PaperCutoutProps> = ({
 
         <div
           style={{
-            fontSize: 28,
-            fontWeight: 800,
-            lineHeight: 1.15,
-            color: '#18181B',
-            letterSpacing: '-0.02em',
+            fontSize: stamp ? 31 : 27,
+            fontWeight: 900,
+            lineHeight: 1.14,
+            color: stamp ? accentColor : '#18181B',
+            letterSpacing: '-0.025em',
           }}
         >
           {title}
@@ -149,7 +162,7 @@ export const PaperCutout: React.FC<PaperCutoutProps> = ({
           </div>
         )}
 
-        {/* Subtle hand-drawn accent underline */}
+        {/* Hand-drawn accent underline */}
         <svg
           width="100%"
           height="10"
@@ -163,31 +176,32 @@ export const PaperCutout: React.FC<PaperCutoutProps> = ({
             strokeWidth="3.5"
             strokeLinecap="round"
             fill="none"
-            opacity="0.85"
+            opacity="0.88"
           />
         </svg>
-
-        {sparkle && (
-          <div
-            style={{
-              position: 'absolute',
-              top: -16,
-              right: -14,
-              transform: `scale(${sparklePop}) rotate(${frame * 1.4}deg)`,
-              opacity: sparklePop,
-            }}
-          >
-            <svg width="42" height="42" viewBox="0 0 42 42">
-              <path
-                d="M21 2 L24.5 16.5 L39 21 L24.5 25.5 L21 40 L17.5 25.5 L3 21 L17.5 16.5 Z"
-                fill="#F59E0B"
-                stroke="#FAF8F4"
-                strokeWidth="2.5"
-              />
-            </svg>
-          </div>
-        )}
       </div>
+
+      {sparkle && (
+        <div
+          style={{
+            position: 'absolute',
+            top: -16,
+            right: -14,
+            transform: `scale(${sparklePop}) rotate(${frame * 1.6}deg)`,
+            opacity: sparklePop,
+            zIndex: 5,
+          }}
+        >
+          <svg width="44" height="44" viewBox="0 0 42 42">
+            <path
+              d="M21 2 L24.5 16.5 L39 21 L24.5 25.5 L21 40 L17.5 25.5 L3 21 L17.5 16.5 Z"
+              fill="#F59E0B"
+              stroke="#FAF6EE"
+              strokeWidth="2.5"
+            />
+          </svg>
+        </div>
+      )}
     </div>
   );
 };
@@ -205,60 +219,66 @@ export const ChapterCard: React.FC<{
   const enter = spring({
     frame,
     fps,
-    config: { damping: 16, stiffness: 160 },
+    config: { damping: 14, stiffness: 220, mass: 0.7 },
   });
   const exit = interpolate(
     frame,
-    [durationInFrames - 16, durationInFrames],
+    [durationInFrames - 12, durationInFrames],
     [1, 0],
     { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
   );
   const progress = Math.min(enter, exit);
-  const tx = interpolate(enter, [0, 1], [-80, 0]) + interpolate(exit, [0, 1], [-30, 0]);
+  const tx = interpolate(enter, [0, 1], [-100, 0]) + interpolate(exit, [0, 1], [-40, 0]);
 
   return (
     <AbsoluteFill style={{ pointerEvents: 'none', zIndex: 55 }}>
       <div
         style={{
           position: 'absolute',
-          left: 64,
-          top: 52,
-          transform: `translateX(${tx}px) rotate(-1deg)`,
+          left: 52,
+          top: 38,
+          transform: `translateX(${tx}px) rotate(-1.2deg)`,
           opacity: progress,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 18,
-          backgroundColor: '#FAF8F4',
-          padding: '16px 28px 16px 20px',
-          borderRadius: 12,
-          border: '1.5px solid rgba(24,24,27,0.14)',
-          boxShadow: '0 16px 36px rgba(0,0,0,0.22)',
-          fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+          filter: 'drop-shadow(0 14px 28px rgba(0,0,0,0.22))',
         }}
       >
         <div
           style={{
-            width: 52,
-            height: 52,
-            borderRadius: 10,
-            backgroundColor: accentColor,
-            color: '#FFF',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 24,
-            fontWeight: 900,
-            letterSpacing: '-0.03em',
+            gap: 16,
+            backgroundColor: '#FAF6EE',
+            clipPath: TORN_CARD_CLIP,
+            padding: '14px 28px 14px 18px',
+            fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+            backgroundImage: 'radial-gradient(rgba(30,30,34,0.04) 1px, transparent 0)',
+            backgroundSize: '14px 14px',
           }}
         >
-          {index}
-        </div>
-        <div>
-          <div style={{ fontSize: 27, fontWeight: 900, color: '#18181B', letterSpacing: '-0.02em' }}>
-            {title}
+          <div
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 10,
+              backgroundColor: accentColor,
+              color: '#FFF',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 22,
+              fontWeight: 900,
+              letterSpacing: '-0.03em',
+            }}
+          >
+            {index}
           </div>
-          <div style={{ fontSize: 16, fontWeight: 600, color: '#52525B', marginTop: 2 }}>
-            {subtitle}
+          <div>
+            <div style={{ fontSize: 25, fontWeight: 900, color: '#18181B', letterSpacing: '-0.02em' }}>
+              {title}
+            </div>
+            <div style={{ fontSize: 15, fontWeight: 600, color: '#52525B', marginTop: 1 }}>
+              {subtitle}
+            </div>
           </div>
         </div>
       </div>

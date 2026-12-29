@@ -3,6 +3,7 @@ import {
   AbsoluteFill,
   Audio,
   Easing,
+  Img,
   Sequence,
   Video,
   interpolate,
@@ -11,54 +12,22 @@ import {
   useVideoConfig,
 } from 'remotion';
 import { ChapterCard, PaperCutout } from './components/PaperCutout';
-import { AnnotationShape, PenAnnotation } from './components/AnimatedStylus';
+import { PenAnnotation } from './components/AnimatedStylus';
 import { DynamicCaptions, SegmentStamp } from './components/DynamicCaptions';
+import { IntroSequence } from './components/IntroSequence';
+import { EndCard } from './components/EndCard';
+import {
+  type ChapterCue,
+  type CutoutCue,
+  END_CARD_DURATION_SEC,
+  END_CARD_START_RAW_SEC,
+  INTRO_DURATION_FRAMES,
+  INTRO_DURATION_SEC,
+  type PenCue,
+  type ZoomKeyframe,
+} from './directorCues';
 
-export type ChapterCue = {
-  index: string;
-  title: string;
-  subtitle: string;
-  startSec: number;
-  durationSec: number;
-  accentColor?: string;
-};
-
-export type CutoutCue = {
-  title: string;
-  subtitle?: string;
-  tag?: string;
-  icon?: string;
-  accentColor?: string;
-  x: number;
-  y: number;
-  width?: number;
-  rotate?: number;
-  startSec: number;
-  durationSec: number;
-  sparkle?: boolean;
-  sfx?: 'paper' | 'pop' | 'sparkle' | 'whoosh';
-};
-
-export type PenCue = {
-  shape: AnnotationShape;
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  color?: string;
-  strokeWidth?: number;
-  startSec: number;
-  durationSec: number;
-  drawFrames?: number;
-};
-
-export type ZoomKeyframe = {
-  startSec: number;
-  endSec: number;
-  scale: number;
-  originX: number; // % 0..100
-  originY: number; // % 0..100
-};
+export type { ChapterCue, CutoutCue, PenCue, ZoomKeyframe };
 
 export type StudentNotesDemoProps = {
   chapters: ChapterCue[];
@@ -66,7 +35,6 @@ export type StudentNotesDemoProps = {
   penAnnotations: PenCue[];
   zooms: ZoomKeyframe[];
   segments: SegmentStamp[];
-  audioOffsetFrames?: number;
 };
 
 export const StudentNotesDemo: React.FC<StudentNotesDemoProps> = ({
@@ -75,34 +43,36 @@ export const StudentNotesDemo: React.FC<StudentNotesDemoProps> = ({
   penAnnotations,
   zooms,
   segments,
-  audioOffsetFrames = 0,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const nowSec = frame / fps;
+  // Time relative to the start of the main tablet walkthrough (0 before intro ends)
+  const rawSec = Math.max(0, (frame - INTRO_DURATION_FRAMES) / fps);
 
-  // Smooth spring-like zoom/pan when highlighting specific UI regions
+  // Smooth dynamic punch-in zooms toward active UI regions
   let camScale = 1;
   let camOriginX = 50;
   let camOriginY = 50;
 
-  for (const z of zooms) {
-    if (nowSec >= z.startSec - 0.5 && nowSec <= z.endSec + 0.5) {
-      const rampIn = interpolate(nowSec, [z.startSec - 0.45, z.startSec + 0.25], [0, 1], {
-        extrapolateLeft: 'clamp',
-        extrapolateRight: 'clamp',
-        easing: Easing.out(Easing.cubic),
-      });
-      const rampOut = interpolate(nowSec, [z.endSec - 0.25, z.endSec + 0.45], [1, 0], {
-        extrapolateLeft: 'clamp',
-        extrapolateRight: 'clamp',
-        easing: Easing.inOut(Easing.cubic),
-      });
-      const w = Math.min(rampIn, rampOut);
-      camScale = 1 + (z.scale - 1) * w;
-      camOriginX = 50 + (z.originX - 50) * w;
-      camOriginY = 50 + (z.originY - 50) * w;
-      break;
+  if (frame >= INTRO_DURATION_FRAMES) {
+    for (const z of zooms) {
+      if (rawSec >= z.startSec - 0.5 && rawSec <= z.endSec + 0.5) {
+        const rampIn = interpolate(rawSec, [z.startSec - 0.45, z.startSec + 0.3], [0, 1], {
+          extrapolateLeft: 'clamp',
+          extrapolateRight: 'clamp',
+          easing: Easing.out(Easing.cubic),
+        });
+        const rampOut = interpolate(rawSec, [z.endSec - 0.3, z.endSec + 0.5], [1, 0], {
+          extrapolateLeft: 'clamp',
+          extrapolateRight: 'clamp',
+          easing: Easing.inOut(Easing.cubic),
+        });
+        const w = Math.min(rampIn, rampOut);
+        camScale = 1 + (z.scale - 1) * w;
+        camOriginX = 50 + (z.originX - 50) * w;
+        camOriginY = 50 + (z.originY - 50) * w;
+        break;
+      }
     }
   }
 
@@ -124,7 +94,7 @@ export const StudentNotesDemo: React.FC<StudentNotesDemoProps> = ({
         }}
       />
 
-      {/* Base tablet bezel holding the 2944x1840 (16:10) screen recording */}
+      {/* Base tablet bezel always ready under the paper-tear wipe (shows frame 0 until INTRO_DURATION_FRAMES) */}
       <AbsoluteFill
         style={{
           display: 'flex',
@@ -159,30 +129,43 @@ export const StudentNotesDemo: React.FC<StudentNotesDemoProps> = ({
               position: 'relative',
             }}
           >
-            <Video
-              src={staticFile('media/source.mp4')}
-              muted
-              style={{
-                width: '100%',
-                height: '100%',
-                objectFit: 'contain',
-              }}
-            />
+            {frame < INTRO_DURATION_FRAMES ? (
+              <Img
+                src={staticFile('media/source_frame0.jpg')}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'contain',
+                }}
+              />
+            ) : (
+              <Sequence from={INTRO_DURATION_FRAMES} layout="none">
+                <Video
+                  src={staticFile('media/source_proxy.mp4')}
+                  muted
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'contain',
+                  }}
+                />
+              </Sequence>
+            )}
           </div>
         </div>
       </AbsoluteFill>
 
-      {/* Master normalized narration track (-14 LUFS) */}
-      <Sequence from={audioOffsetFrames}>
-        <Audio src={staticFile('media/narration_clean.m4a')} volume={1} />
+      {/* Master normalized narration track (-14 LUFS lead track at 1.0 volume), shifted by INTRO_DURATION_FRAMES */}
+      <Sequence from={INTRO_DURATION_FRAMES}>
+        <Audio src={staticFile('media/narration_clean.m4a')} volume={1.0} />
       </Sequence>
 
-      {/* Chapter title cards + boom/whoosh SFX */}
+      {/* Chapter title banners + subtle paper-rustle/whoosh SFX (tucked at 0.22-0.26) */}
       {chapters.map((ch) => {
-        const from = Math.max(0, Math.round(ch.startSec * fps));
-        const dur = Math.max(30, Math.round(ch.durationSec * fps));
+        const from = INTRO_DURATION_FRAMES + Math.round(ch.startSec * fps);
+        const dur = Math.max(24, Math.round(ch.durationSec * fps));
         return (
-          <Sequence key={`ch-${ch.index}-${ch.startSec}`} from={from} durationInFrames={dur}>
+          <Sequence key={`ch-${ch.id ?? ch.index}`} from={from} durationInFrames={dur}>
             <ChapterCard
               index={ch.index}
               title={ch.title}
@@ -190,17 +173,17 @@ export const StudentNotesDemo: React.FC<StudentNotesDemoProps> = ({
               accentColor={ch.accentColor}
               durationInFrames={dur}
             />
-            <Audio src={staticFile('sfx/boom.wav')} volume={0.35} />
-            <Sequence from={4} durationInFrames={25}>
-              <Audio src={staticFile('sfx/whoosh.wav')} volume={0.28} />
+            <Audio src={staticFile('sfx/paper.wav')} volume={0.26} />
+            <Sequence from={2} durationInFrames={22}>
+              <Audio src={staticFile('sfx/whoosh.wav')} volume={0.2} />
             </Sequence>
           </Sequence>
         );
       })}
 
-      {/* Paper-cutout callout cards + synced SFX */}
+      {/* Paper-cutout callout cards + synced tucked SFX (0.18-0.30) */}
       {cutouts.map((c, idx) => {
-        const from = Math.max(0, Math.round(c.startSec * fps));
+        const from = INTRO_DURATION_FRAMES + Math.round(c.startSec * fps);
         const dur = Math.max(30, Math.round(c.durationSec * fps));
         const sfxFile =
           c.sfx === 'sparkle'
@@ -209,6 +192,8 @@ export const StudentNotesDemo: React.FC<StudentNotesDemoProps> = ({
             ? 'sfx/pop.wav'
             : c.sfx === 'whoosh'
             ? 'sfx/whoosh.wav'
+            : c.sfx === 'click'
+            ? 'sfx/click.wav'
             : 'sfx/paper.wav';
         return (
           <Sequence key={`cutout-${idx}-${c.startSec}`} from={from} durationInFrames={dur}>
@@ -216,28 +201,34 @@ export const StudentNotesDemo: React.FC<StudentNotesDemoProps> = ({
               title={c.title}
               subtitle={c.subtitle}
               tag={c.tag}
-              icon={c.icon}
               accentColor={c.accentColor}
+              paperColor={c.paperColor}
               x={c.x}
               y={c.y}
               width={c.width}
               rotate={c.rotate}
               durationInFrames={dur}
               sparkle={c.sparkle}
+              stamp={c.stamp}
             />
-            <Audio src={staticFile(sfxFile)} volume={c.sfx === 'sparkle' ? 0.34 : 0.38} />
+            <Audio src={staticFile(sfxFile)} volume={c.stamp ? 0.32 : 0.24} />
+            {c.stamp && (
+              <Sequence from={0} durationInFrames={30}>
+                <Audio src={staticFile('sfx/boom.wav')} volume={0.26} />
+              </Sequence>
+            )}
             {c.sparkle && (
-              <Sequence from={8} durationInFrames={30}>
-                <Audio src={staticFile('sfx/sparkle.wav')} volume={0.28} />
+              <Sequence from={8} durationInFrames={28}>
+                <Audio src={staticFile('sfx/sparkle.wav')} volume={0.22} />
               </Sequence>
             )}
           </Sequence>
         );
       })}
 
-      {/* Interactive animated stylus / pen annotations + pen SFX */}
+      {/* Interactive animated stylus / pen annotations + soft pen SFX */}
       {penAnnotations.map((p, idx) => {
-        const from = Math.max(0, Math.round(p.startSec * fps));
+        const from = INTRO_DURATION_FRAMES + Math.round(p.startSec * fps);
         const dur = Math.max(24, Math.round(p.durationSec * fps));
         return (
           <Sequence key={`pen-${idx}-${p.startSec}`} from={from} durationInFrames={dur}>
@@ -252,36 +243,52 @@ export const StudentNotesDemo: React.FC<StudentNotesDemoProps> = ({
               durationInFrames={dur}
               drawFrames={p.drawFrames}
             />
-            <Audio src={staticFile('sfx/pen.wav')} volume={0.32} />
+            <Audio src={staticFile('sfx/pen.wav')} volume={0.2} />
           </Sequence>
         );
       })}
 
-      {/* Subtle corner watermark badge */}
-      <div
-        style={{
-          position: 'absolute',
-          right: 40,
-          top: 30,
-          padding: '7px 14px',
-          borderRadius: 999,
-          backgroundColor: 'rgba(250, 248, 244, 0.92)',
-          border: '1px solid rgba(24,24,27,0.14)',
-          boxShadow: '0 6px 16px rgba(0,0,0,0.12)',
-          fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
-          fontSize: 15,
-          fontWeight: 800,
-          color: '#18181B',
-          letterSpacing: '0.02em',
-          zIndex: 50,
-          pointerEvents: 'none',
-        }}
+      {/* Final 10-second end-card overlay */}
+      <Sequence
+        from={INTRO_DURATION_FRAMES + Math.round(END_CARD_START_RAW_SEC * fps)}
+        durationInFrames={Math.round(END_CARD_DURATION_SEC * fps)}
       >
-        Student Notes <span style={{ color: '#2563EB' }}>v1.6.2</span>
-      </div>
+        <EndCard durationInFrames={Math.round(END_CARD_DURATION_SEC * fps)} />
+        <Audio src={staticFile('sfx/sparkle.wav')} volume={0.26} />
+      </Sequence>
 
-      {/* Bottom-center word-synced dynamic captions */}
-      <DynamicCaptions segments={segments} />
+      {/* Subtle corner watermark badge (hidden during intro) */}
+      {frame >= INTRO_DURATION_FRAMES && (
+        <div
+          style={{
+            position: 'absolute',
+            right: 40,
+            top: 28,
+            padding: '7px 14px',
+            borderRadius: 999,
+            backgroundColor: 'rgba(250, 246, 238, 0.94)',
+            border: '1px solid rgba(24,24,27,0.14)',
+            boxShadow: '0 6px 16px rgba(0,0,0,0.12)',
+            fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+            fontSize: 15,
+            fontWeight: 800,
+            color: '#18181B',
+            letterSpacing: '0.02em',
+            zIndex: 50,
+            pointerEvents: 'none',
+          }}
+        >
+          Student Notes <span style={{ color: '#2563EB' }}>v1.6.2</span>
+        </div>
+      )}
+
+      {/* Bottom-center word-synced kinetic captions */}
+      <DynamicCaptions segments={segments} timeOffsetSec={INTRO_DURATION_SEC} />
+
+      {/* Opening animated GIF intro sequence (0.0s -> 4.5s) */}
+      <Sequence from={0} durationInFrames={INTRO_DURATION_FRAMES}>
+        <IntroSequence />
+      </Sequence>
     </AbsoluteFill>
   );
 };

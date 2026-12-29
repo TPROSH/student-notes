@@ -1,7 +1,6 @@
 import React from 'react';
 import { Easing, interpolate, useCurrentFrame } from 'remotion';
-
-export type AnnotationShape = 'underline' | 'circle' | 'arrow';
+import type { AnnotationShape } from '../directorCues';
 
 export type PenAnnotationProps = {
   shape: AnnotationShape;
@@ -16,8 +15,9 @@ export type PenAnnotationProps = {
 };
 
 /**
- * Animated SVG stylus/pen that glides across the frame to draw a crisp
- * hand-drawn marker underline, circle, or arrow pointing at a UI element.
+ * Animated SVG stylus/pen (Moto Pen Pro style) that glides across the frame
+ * to draw crisp hand-drawn marker underlines, circles, arrows, checkmarks,
+ * or highlighter bars pointing at UI elements.
  */
 export const PenAnnotation: React.FC<PenAnnotationProps> = ({
   shape,
@@ -45,20 +45,33 @@ export const PenAnnotation: React.FC<PenAnnotationProps> = ({
     { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
   );
 
-  // Build path & approximate nib tip position along the stroke
   let d = '';
   let pathLen = 400;
   let tipX = x1;
   let tipY = y1;
 
-  if (shape === 'underline') {
+  if (shape === 'underline' || shape === 'highlight') {
     const mx = (x1 + x2) / 2;
-    const my = (y1 + y2) / 2 + 8;
+    const my = (y1 + y2) / 2 + (shape === 'highlight' ? 0 : 8);
     d = `M ${x1} ${y1} Q ${mx} ${my}, ${x2} ${y2}`;
     pathLen = Math.hypot(x2 - x1, y2 - y1) * 1.15;
     const t = drawProgress;
     tipX = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * mx + t * t * x2;
     tipY = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * my + t * t * y2;
+  } else if (shape === 'checkmark') {
+    const mx = x1 + (x2 - x1) * 0.36;
+    const my = y2;
+    d = `M ${x1} ${(y1 + y2) / 2} L ${mx} ${my} L ${x2} ${y1}`;
+    pathLen = Math.hypot(mx - x1, my - (y1 + y2) / 2) + Math.hypot(x2 - mx, y1 - my) + 10;
+    if (drawProgress < 0.4) {
+      const t = drawProgress / 0.4;
+      tipX = x1 + (mx - x1) * t;
+      tipY = (y1 + y2) / 2 + (my - (y1 + y2) / 2) * t;
+    } else {
+      const t = (drawProgress - 0.4) / 0.6;
+      tipX = mx + (x2 - mx) * t;
+      tipY = my + (y1 - my) * t;
+    }
   } else if (shape === 'arrow') {
     const cx = (x1 + x2) / 2;
     const cy = Math.min(y1, y2) - 45;
@@ -74,7 +87,7 @@ export const PenAnnotation: React.FC<PenAnnotationProps> = ({
     tipX = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * cx + t * t * x2;
     tipY = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * cy + t * t * y2;
   } else {
-    // rough hand-drawn ellipse circle around center (cx, cy) with radii (rx, ry)
+    // rough hand-drawn ellipse circle
     const cx = (x1 + x2) / 2;
     const cy = (y1 + y2) / 2;
     const rx = Math.max(24, Math.abs(x2 - x1) / 2);
@@ -112,12 +125,12 @@ export const PenAnnotation: React.FC<PenAnnotationProps> = ({
           d={d}
           fill="none"
           stroke={color}
-          strokeWidth={strokeWidth * 2.2}
+          strokeWidth={shape === 'highlight' ? strokeWidth * 3.2 : strokeWidth * 2.2}
           strokeLinecap="round"
           strokeLinejoin="round"
           strokeDasharray={pathLen}
           strokeDashoffset={dashOffset}
-          opacity={0.18}
+          opacity={shape === 'highlight' ? 0.32 : 0.18}
         />
         {/* Main ink stroke */}
         <path
@@ -146,18 +159,12 @@ export const PenAnnotation: React.FC<PenAnnotationProps> = ({
           }}
         >
           <svg width="110" height="28" viewBox="0 0 110 28">
-            {/* Nib */}
             <polygon points="0,14 16,8 16,20" fill="#18181B" />
             <polygon points="0,14 7,11.5 7,16.5" fill={color} />
-            {/* Collar */}
             <rect x="16" y="7" width="8" height="14" rx="2" fill="#D4D4D8" />
-            {/* Matte dark barrel */}
             <rect x="24" y="6" width="76" height="16" rx="5" fill="#27272A" />
-            {/* Accent grip stripe */}
             <rect x="36" y="6" width="6" height="16" fill={color} />
-            {/* Highlight sheen */}
             <rect x="26" y="9" width="70" height="3" rx="1.5" fill="rgba(255,255,255,0.22)" />
-            {/* End cap */}
             <rect x="98" y="7" width="10" height="14" rx="5" fill="#3F3F46" />
           </svg>
         </div>
