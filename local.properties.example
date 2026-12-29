@@ -1,0 +1,8 @@
+# Copy this file to local.properties (already gitignored — never commit real keys).
+# Optional: set your Android SDK path if building locally outside Android Studio:
+# sdk.dir=/path/to/Android/Sdk
+
+# Optional: for your own fork/app distribution, place your own keys below.
+# Google Drive sync does NOT need an API key here — register your package name
+# and SHA-1 fingerprint in Google Cloud Console (see GOOGLE_CLOUD_SETUP.md).
+# GEMINI_API_KEY=

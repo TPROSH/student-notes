@@ -1,0 +1,21 @@
+Student Notes
+https://github.com/TPROSH/student-notes
+Copyright 2026 Roshan Kumar
+
+This product includes software developed under the Apache License, Version 2.0.
+
+Third-Party Dependencies
+------------------------
+- Jetpack Compose & AndroidX libraries (Core KTX, Activity Compose, Lifecycle, ExifInterface, Motion Prediction) — Apache License 2.0
+- Jetpack Ink 1.0.0 (`androidx.ink:*`) — Apache License 2.0
+- kotlinx.serialization — Apache License 2.0
+- ONNX Runtime for Android (`com.microsoft.onnxruntime:onnxruntime-android`) — MIT License
+- Google ML Kit Digital Ink Recognition (`com.google.mlkit:digital-ink-recognition`) — Google APIs Terms of Service
+- Google Play Services Auth (`com.google.android.gms:play-services-auth`) — Google APIs Terms of Service
+
+Signing Key Notice
+------------------
+`app/noteflow-debug.keystore` is a sample debug signing key included strictly
+for personal local upgrades and CI build continuity. Anyone publishing or
+distributing their own fork MUST generate their own signing key and register
+its SHA-1 fingerprint in their own Google Cloud Console project.

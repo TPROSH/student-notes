@@ -8,6 +8,7 @@ Offline-first 144Hz Android tablet note-taking app tuned for **Moto Pad 60 Pro 1
 ![Language](https://img.shields.io/badge/Kotlin-2.1.20-7F52FF?logo=kotlin&logoColor=white)
 ![UI](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?logo=jetpackcompose&logoColor=white)
 ![Ink](https://img.shields.io/badge/Ink-Jetpack%20Ink%201.0.0-1A73E8)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
 ## Screenshots
 
@@ -61,6 +62,7 @@ Prerequisites: **JDK 17**, **Android SDK (API 36)**, and **Gradle 8.11.1**.
 ```bash
 git clone https://github.com/TPROSH/student-notes.git
 cd student-notes
+cp local.properties.example local.properties  # optional: set sdk.dir if outside Android Studio
 gradle assembleDebug
 ```
 
@@ -76,3 +78,4 @@ This repository follows **Conventional Commits** (`feat:`, `fix:`, `docs:`, `per
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Branching workflow, commits, and safety rules
 - [SECURITY.md](SECURITY.md) — Supported versions, disclosure, and keystore notes
 - [GOOGLE_CLOUD_SETUP.md](GOOGLE_CLOUD_SETUP.md) — Google Drive OAuth setup
+- [LICENSE](LICENSE) & [NOTICE](NOTICE) — Apache License 2.0 and third-party attributions
