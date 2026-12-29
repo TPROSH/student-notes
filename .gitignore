@@ -12,3 +12,11 @@ app/build/
 *.aab
 *.zip
 *.jks
+
+# Video studio large media & outputs (never commit raw video/renders)
+drive-download-*/
+video_studio/input/
+video_studio/out/
+video_studio/node_modules/
+video_studio/public/media/
+video_studio/.remotion/

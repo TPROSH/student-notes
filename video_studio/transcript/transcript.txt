@@ -1,0 +1,114 @@
+[004.66 -> 010.94] So hey everyone, this is Roshan Kumar and I have a new app
+[010.94 -> 018.25] So basically what problem I was facing was like if you see in nowadays world that
+[018.25 -> 024.61] We use digital tablets for writing our notes in colleges and stuff and means mostly people
+[024.61 -> 031.43] Like to do this because it is very efficient like I have good notes means not good notes. I have no twice
+[031.43 -> 033.79] I will show you so I have no twice
+[033.79 -> 034.73] so
+[037.15 -> 045.75] Yeah, I have these notes, but if you use a modded APKs or anything else then you won't be able to like
+[047.14 -> 054.26] Use the online version of it or use the agents like AI agents that they have in building their notes
+[054.26 -> 059.50] You won't be able to use them for handwriting to text or your maths to text or
+[060.46 -> 063.56] Maybe asking questions and all you won't be able to use that
+[063.56 -> 068.60] So what I have done is I have built a new app named as student notes
+[068.60 -> 072.96] You can say see it over here. So what this app does basically?
+[073.86 -> 074.34] I
+[075.02 -> 084.20] Will directly show you so this is our app. Okay, and as you can see there are many notes. Let's create a new note
+[085.52 -> 093.28] Notebook so we have a few of them like I have uploaded for current version like five to ten
+[094.30 -> 097.40] means preloaded templates you can use
+[097.40 -> 101.20] You can add yours also. I will show you how to do that
+[102.22 -> 109.62] Let's say we choose something colorful. Let's choose this one. Okay, so this you can see
+[109.62 -> 116.92] There are a few things you can use the line dark mode which is currently and here is the Sun star shine
+[116.92 -> 120.94] Which you when click it converts the whole thing set up
+[121.00 -> 124.60] So I like the good notes interface more
+[124.60 -> 128.84] So we have this in a good note version over top
+[128.84 -> 134.84] You are having this panel where you can use to switch between your notes different nodes if you have created
+[135.36 -> 140.16] Like if you would not name and just create it without naming it so note eight
+[140.16 -> 144.10] So it is my eight note that I created without naming. So yeah, it's like that
+[144.10 -> 146.64] Then we have for this
+[147.50 -> 148.42] pen features
+[150.15 -> 154.39] Though pen features we have three means pens you can use
+[155.34 -> 159.10] So let's use this. I like to put it on three pixels
+[159.68 -> 165.62] Because why not it's fine like I would write something. Okay, so
+[166.22 -> 172.22] Yeah, I wrote this now. I want to use the let's say we write this also math equation
+[174.08 -> 181.00] Okay, currently it is it won't be able to do like two plus four and you do equal sign
+[181.00 -> 187.36] And then it would give six. No, I haven't put that currently in this but we can it is simple to put those things
+[187.36 -> 194.78] But what we can do in this particular setup of all. Yeah, this is laser pen that means I liked about note
+[194.78 -> 202.22] Why so I implemented it here also and our notes are synced directly to Google means I have a given it the
+[203.04 -> 204.60] Google's oath API
+[205.34 -> 212.97] So what it does it sings it directly to my Google Drive speedy if you can use all these things
+[212.97 -> 216.57] Just what you need to do is give it some API's access
+[216.57 -> 222.67] I would be giving the whole readme file you read whatever things whatever API is you need
+[222.67 -> 226.97] You just need to enter those API's in a particular slot and yeah, you are good to go
+[226.97 -> 232.41] So our folder is currently synced if you I would be opening my Google Drive you can see it over there
+[232.89 -> 235.23] So I was showing you something else
+[235.23 -> 242.03] So here like I circled on Russian now. I click to text. There are few of these
+[242.88 -> 249.16] What I like the most is this one. It looks so real. That's why I like it
+[249.16 -> 252.36] Let's say I like the yellow version. Let's say increase the font
+[253.12 -> 257.92] Now Russian yellow doesn't look good over here. So let's do red
+[259.44 -> 259.98] Yeah
+[261.44 -> 265.10] Nice, no, then let's say numbers you can do on both
+[265.10 -> 272.00] But the number one is specifically designed when you are using formulas, so it would read it like very greatly
+[272.00 -> 274.10] Let's say I like this
+[275.31 -> 277.59] And let's say we go with
+[279.42 -> 283.66] Let's go red only so yeah, it does this thing
+[284.83 -> 289.91] For right now, we are having this blog thing. Okay, I can remove that
+[289.91 -> 292.65] But I like it when we you write it on our white page
+[292.65 -> 297.51] So that's why I have kept that so it means boxes the whole formula in one thing
+[297.51 -> 302.85] Another thing like I'm currently working on is this knowledge representation graph
+[302.85 -> 306.37] so this is what I written and
+[308.83 -> 311.73] When you write the whole thing like it is currently working
+[312.33 -> 316.27] Means I am working on it to means give it perfection
+[317.36 -> 317.92] but
+[318.48 -> 324.42] For the timing it is like this only so let's say for that knowledge representation graph
+[324.42 -> 327.32] You can see this this one file. I have written all these things
+[327.84 -> 330.88] These are all mad page one page two
+[331.70 -> 332.26] binomial
+[333.14 -> 335.26] Pipak mononomial and
+[335.26 -> 339.74] These some things are written. I am trying to correct his detection methods
+[339.74 -> 345.76] But I'm currently facing few problems. I would solve this in a while and then you would be able to use this also
+[347.16 -> 352.72] So you can see like this is very nice if I gave it a PDF like
+[353.28 -> 357.24] Yeah, we have PDF. So let's say I have this a roadmap PDF
+[359.72 -> 366.02] This one okay, so this PDF is all handwritten so it can detect it very
+[366.02 -> 372.26] Gratefully you can see it so everything is mapped out which page which LLM is where
+[372.90 -> 378.44] Everything is packed out. So while studying when you feed this dot json folder to your
+[379.40 -> 386.02] Google what it does is it would be able to detect whatever you have studied and it would be able to answer also
+[386.02 -> 389.88] What you can do like you opened it. You need to study. Let's say
+[390.68 -> 394.76] What should we do? Let's say we need to study LLM
+[394.76 -> 396.76] So we clicked on LLM then
+[397.52 -> 398.42] Open page
+[398.42 -> 406.20] So we come to directly that page where LLM must have been written or like LLM is been taught in that particular page
+[408.31 -> 415.53] So these are these these things are there and you can add images like whichever image I would like to add
+[415.53 -> 416.33] Let's say this
+[417.48 -> 422.98] So you can add these things. I have a raw chef underscore tech channel also over there. I upload
+[423.64 -> 428.66] Robotics related videos so you can see that also. This is one of the thumbnail for my video
+[428.75 -> 432.73] You can resize increase or delete the page
+[432.73 -> 438.83] You can means the background button was there to like immerse that thing into page so you can write over it
+[438.86 -> 443.32] Now the other things undo redo everyone knows what else
+[445.54 -> 449.04] This is a razor if I would have written something over there
+[449.04 -> 456.38] Yeah, most of in the highlighters we have a problem like when you highlight over something means two lines are
+[456.38 -> 457.96] merging in a highlighter
+[458.48 -> 462.02] They what they does is they like over highlighted
+[462.02 -> 465.84] But I have converted this so this thing could happen
+[465.84 -> 471.54] You can see like the they would merge inside each other sink but not over highlight that particular region
+[471.54 -> 473.98] So this I like about it
+[474.55 -> 479.85] So these things that I have done now this also is their option you can just
+[481.32 -> 483.20] If you don't like the top bar
+[483.76 -> 490.22] This task bar you can just just wrap it over here so that it could be in the left side or wherever you can place
+[490.84 -> 494.86] Also, you can use this to when you write it would fade out
+[495.85 -> 500.23] then these options are there you can on and off everything this
+[501.44 -> 508.60] Orc math this will just convert the whole page whatever written we are working on the AI part currently but
+[509.22 -> 514.50] In the future in the next update of our app. We would be able to perform those things as well
+[514.62 -> 515.76] So yeah
+[515.76 -> 520.64] This is the whole thing that I wanted to show you you can use this app
+[520.64 -> 523.48] It is very great if you want to sync your notes
+[523.48 -> 529.50] You are writing something you want to sync you click sync and now you want to view something on your laptop and study
+[529.50 -> 536.16] You want to view something on your phone and study. So it's great for syncing currently and it has all the features like writing
+[537.24 -> 538.94] You can select pens and everything
+[540.14 -> 541.32] calligraphy you can just
+[543.14 -> 544.10] Write anything
+[544.10 -> 551.88] So I just increase the flatness so that's why it is looking like this
+[551.88 -> 558.38] But yeah, you can see the settings whichever settings you like you can adjust those settings and you can choose
+[558.38 -> 562.56] What you want that line is also there if I want to like do this
+[563.24 -> 570.42] You can scrabble to remove also many things are there you can try test and figure it out for yourself. Thank you
+[570.65 -> 574.75] This is Russian you are you would be problem
+[575.73 -> 578.33] Seeing this video on my GitHub or YouTube
+[579.05 -> 586.03] TP Rosh GitHub and YouTube. I think Rosh f-tech only so yeah here signing off

@@ -7,8 +7,12 @@ Offline-first 144Hz Android tablet note-taking app tuned for **Moto Pad 60 Pro 1
 ![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20%2F%20Target%20API%2036-3DDC84?logo=android&logoColor=white)
 ![Language](https://img.shields.io/badge/Kotlin-2.1.20-7F52FF?logo=kotlin&logoColor=white)
 ![UI](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?logo=jetpackcompose&logoColor=white)
-![Ink](https://img.shields.io/badge/Ink-Jetpack%20Ink%201.0.0-1A73E8)
+[![Ink](https://img.shields.io/badge/Ink-Jetpack%20Ink%201.0.0-1A73E8)](https://developer.android.com/jetpack/androidx/releases/ink)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+
+### Video Walkthrough (v1.6.2)
+
+[![Student Notes v1.6.2 Walkthrough](docs/screenshots/demo_thumbnail.png)](https://www.youtube.com/watch?v=YOUR_VIDEO_ID)
 
 ## Screenshots
 

@@ -1,0 +1,21 @@
+{
+  "name": "student-notes-video-studio",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts StudentNotesDemo out/student_notes_demo_youtube.mp4 --codec=h264 --pixel-format=yuv420p --audio-bitrate=320k --crf=18",
+    "thumb": "remotion still src/index.ts DemoThumbnail out/demo_thumbnail.png"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.289",
+    "@remotion/google-fonts": "4.0.289",
+    "react": "19.0.0",
+    "react-dom": "19.0.0",
+    "remotion": "4.0.289"
+  },
+  "devDependencies": {
+    "@types/react": "19.0.0",
+    "typescript": "5.7.3"
+  }
+}

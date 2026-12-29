@@ -1,0 +1,455 @@
+1
+00:00:04,660 --> 00:00:10,940
+So hey everyone, this is Roshan Kumar and I have a new app
+
+2
+00:00:10,940 --> 00:00:18,250
+So basically what problem I was facing was like if you see in nowadays world that
+
+3
+00:00:18,250 --> 00:00:24,610
+We use digital tablets for writing our notes in colleges and stuff and means mostly people
+
+4
+00:00:24,610 --> 00:00:31,430
+Like to do this because it is very efficient like I have good notes means not good notes. I have no twice
+
+5
+00:00:31,430 --> 00:00:33,790
+I will show you so I have no twice
+
+6
+00:00:33,790 --> 00:00:34,730
+so
+
+7
+00:00:37,150 --> 00:00:45,750
+Yeah, I have these notes, but if you use a modded APKs or anything else then you won't be able to like
+
+8
+00:00:47,140 --> 00:00:54,260
+Use the online version of it or use the agents like AI agents that they have in building their notes
+
+9
+00:00:54,260 --> 00:00:59,500
+You won't be able to use them for handwriting to text or your maths to text or
+
+10
+00:01:00,460 --> 00:01:03,560
+Maybe asking questions and all you won't be able to use that
+
+11
+00:01:03,560 --> 00:01:08,600
+So what I have done is I have built a new app named as student notes
+
+12
+00:01:08,600 --> 00:01:12,960
+You can say see it over here. So what this app does basically?
+
+13
+00:01:13,860 --> 00:01:14,340
+I
+
+14
+00:01:15,020 --> 00:01:24,200
+Will directly show you so this is our app. Okay, and as you can see there are many notes. Let's create a new note
+
+15
+00:01:25,520 --> 00:01:33,280
+Notebook so we have a few of them like I have uploaded for current version like five to ten
+
+16
+00:01:34,300 --> 00:01:37,400
+means preloaded templates you can use
+
+17
+00:01:37,400 --> 00:01:41,200
+You can add yours also. I will show you how to do that
+
+18
+00:01:42,220 --> 00:01:49,620
+Let's say we choose something colorful. Let's choose this one. Okay, so this you can see
+
+19
+00:01:49,620 --> 00:01:56,920
+There are a few things you can use the line dark mode which is currently and here is the Sun star shine
+
+20
+00:01:56,920 --> 00:02:00,940
+Which you when click it converts the whole thing set up
+
+21
+00:02:01,000 --> 00:02:04,600
+So I like the good notes interface more
+
+22
+00:02:04,600 --> 00:02:08,840
+So we have this in a good note version over top
+
+23
+00:02:08,840 --> 00:02:14,840
+You are having this panel where you can use to switch between your notes different nodes if you have created
+
+24
+00:02:15,360 --> 00:02:20,160
+Like if you would not name and just create it without naming it so note eight
+
+25
+00:02:20,160 --> 00:02:24,100
+So it is my eight note that I created without naming. So yeah, it's like that
+
+26
+00:02:24,100 --> 00:02:26,640
+Then we have for this
+
+27
+00:02:27,500 --> 00:02:28,420
+pen features
+
+28
+00:02:30,150 --> 00:02:34,390
+Though pen features we have three means pens you can use
+
+29
+00:02:35,340 --> 00:02:39,100
+So let's use this. I like to put it on three pixels
+
+30
+00:02:39,680 --> 00:02:45,620
+Because why not it's fine like I would write something. Okay, so
+
+31
+00:02:46,220 --> 00:02:52,220
+Yeah, I wrote this now. I want to use the let's say we write this also math equation
+
+32
+00:02:54,080 --> 00:03:01,000
+Okay, currently it is it won't be able to do like two plus four and you do equal sign
+
+33
+00:03:01,000 --> 00:03:07,360
+And then it would give six. No, I haven't put that currently in this but we can it is simple to put those things
+
+34
+00:03:07,360 --> 00:03:14,780
+But what we can do in this particular setup of all. Yeah, this is laser pen that means I liked about note
+
+35
+00:03:14,780 --> 00:03:22,220
+Why so I implemented it here also and our notes are synced directly to Google means I have a given it the
+
+36
+00:03:23,040 --> 00:03:24,600
+Google's oath API
+
+37
+00:03:25,340 --> 00:03:32,970
+So what it does it sings it directly to my Google Drive speedy if you can use all these things
+
+38
+00:03:32,970 --> 00:03:36,570
+Just what you need to do is give it some API's access
+
+39
+00:03:36,570 --> 00:03:42,670
+I would be giving the whole readme file you read whatever things whatever API is you need
+
+40
+00:03:42,670 --> 00:03:46,970
+You just need to enter those API's in a particular slot and yeah, you are good to go
+
+41
+00:03:46,970 --> 00:03:52,410
+So our folder is currently synced if you I would be opening my Google Drive you can see it over there
+
+42
+00:03:52,890 --> 00:03:55,230
+So I was showing you something else
+
+43
+00:03:55,230 --> 00:04:02,030
+So here like I circled on Russian now. I click to text. There are few of these
+
+44
+00:04:02,880 --> 00:04:09,160
+What I like the most is this one. It looks so real. That's why I like it
+
+45
+00:04:09,160 --> 00:04:12,360
+Let's say I like the yellow version. Let's say increase the font
+
+46
+00:04:13,120 --> 00:04:17,920
+Now Russian yellow doesn't look good over here. So let's do red
+
+47
+00:04:19,440 --> 00:04:19,980
+Yeah
+
+48
+00:04:21,440 --> 00:04:25,100
+Nice, no, then let's say numbers you can do on both
+
+49
+00:04:25,100 --> 00:04:32,000
+But the number one is specifically designed when you are using formulas, so it would read it like very greatly
+
+50
+00:04:32,000 --> 00:04:34,100
+Let's say I like this
+
+51
+00:04:35,310 --> 00:04:37,590
+And let's say we go with
+
+52
+00:04:39,420 --> 00:04:43,660
+Let's go red only so yeah, it does this thing
+
+53
+00:04:44,830 --> 00:04:49,910
+For right now, we are having this blog thing. Okay, I can remove that
+
+54
+00:04:49,910 --> 00:04:52,650
+But I like it when we you write it on our white page
+
+55
+00:04:52,650 --> 00:04:57,510
+So that's why I have kept that so it means boxes the whole formula in one thing
+
+56
+00:04:57,510 --> 00:05:02,850
+Another thing like I'm currently working on is this knowledge representation graph
+
+57
+00:05:02,850 --> 00:05:06,370
+so this is what I written and
+
+58
+00:05:08,830 --> 00:05:11,730
+When you write the whole thing like it is currently working
+
+59
+00:05:12,330 --> 00:05:16,270
+Means I am working on it to means give it perfection
+
+60
+00:05:17,360 --> 00:05:17,920
+but
+
+61
+00:05:18,480 --> 00:05:24,420
+For the timing it is like this only so let's say for that knowledge representation graph
+
+62
+00:05:24,420 --> 00:05:27,320
+You can see this this one file. I have written all these things
+
+63
+00:05:27,840 --> 00:05:30,880
+These are all mad page one page two
+
+64
+00:05:31,700 --> 00:05:32,260
+binomial
+
+65
+00:05:33,140 --> 00:05:35,260
+Pipak mononomial and
+
+66
+00:05:35,260 --> 00:05:39,740
+These some things are written. I am trying to correct his detection methods
+
+67
+00:05:39,740 --> 00:05:45,760
+But I'm currently facing few problems. I would solve this in a while and then you would be able to use this also
+
+68
+00:05:47,160 --> 00:05:52,720
+So you can see like this is very nice if I gave it a PDF like
+
+69
+00:05:53,280 --> 00:05:57,240
+Yeah, we have PDF. So let's say I have this a roadmap PDF
+
+70
+00:05:59,720 --> 00:06:06,020
+This one okay, so this PDF is all handwritten so it can detect it very
+
+71
+00:06:06,020 --> 00:06:12,260
+Gratefully you can see it so everything is mapped out which page which LLM is where
+
+72
+00:06:12,900 --> 00:06:18,440
+Everything is packed out. So while studying when you feed this dot json folder to your
+
+73
+00:06:19,400 --> 00:06:26,020
+Google what it does is it would be able to detect whatever you have studied and it would be able to answer also
+
+74
+00:06:26,020 --> 00:06:29,880
+What you can do like you opened it. You need to study. Let's say
+
+75
+00:06:30,680 --> 00:06:34,760
+What should we do? Let's say we need to study LLM
+
+76
+00:06:34,760 --> 00:06:36,760
+So we clicked on LLM then
+
+77
+00:06:37,520 --> 00:06:38,420
+Open page
+
+78
+00:06:38,420 --> 00:06:46,200
+So we come to directly that page where LLM must have been written or like LLM is been taught in that particular page
+
+79
+00:06:48,310 --> 00:06:55,530
+So these are these these things are there and you can add images like whichever image I would like to add
+
+80
+00:06:55,530 --> 00:06:56,330
+Let's say this
+
+81
+00:06:57,480 --> 00:07:02,980
+So you can add these things. I have a raw chef underscore tech channel also over there. I upload
+
+82
+00:07:03,640 --> 00:07:08,660
+Robotics related videos so you can see that also. This is one of the thumbnail for my video
+
+83
+00:07:08,750 --> 00:07:12,730
+You can resize increase or delete the page
+
+84
+00:07:12,730 --> 00:07:18,830
+You can means the background button was there to like immerse that thing into page so you can write over it
+
+85
+00:07:18,860 --> 00:07:23,320
+Now the other things undo redo everyone knows what else
+
+86
+00:07:25,540 --> 00:07:29,040
+This is a razor if I would have written something over there
+
+87
+00:07:29,040 --> 00:07:36,380
+Yeah, most of in the highlighters we have a problem like when you highlight over something means two lines are
+
+88
+00:07:36,380 --> 00:07:37,960
+merging in a highlighter
+
+89
+00:07:38,480 --> 00:07:42,020
+They what they does is they like over highlighted
+
+90
+00:07:42,020 --> 00:07:45,840
+But I have converted this so this thing could happen
+
+91
+00:07:45,840 --> 00:07:51,540
+You can see like the they would merge inside each other sink but not over highlight that particular region
+
+92
+00:07:51,540 --> 00:07:53,980
+So this I like about it
+
+93
+00:07:54,550 --> 00:07:59,850
+So these things that I have done now this also is their option you can just
+
+94
+00:08:01,320 --> 00:08:03,200
+If you don't like the top bar
+
+95
+00:08:03,760 --> 00:08:10,220
+This task bar you can just just wrap it over here so that it could be in the left side or wherever you can place
+
+96
+00:08:10,840 --> 00:08:14,860
+Also, you can use this to when you write it would fade out
+
+97
+00:08:15,850 --> 00:08:20,230
+then these options are there you can on and off everything this
+
+98
+00:08:21,440 --> 00:08:28,600
+Orc math this will just convert the whole page whatever written we are working on the AI part currently but
+
+99
+00:08:29,220 --> 00:08:34,500
+In the future in the next update of our app. We would be able to perform those things as well
+
+100
+00:08:34,620 --> 00:08:35,760
+So yeah
+
+101
+00:08:35,760 --> 00:08:40,640
+This is the whole thing that I wanted to show you you can use this app
+
+102
+00:08:40,640 --> 00:08:43,480
+It is very great if you want to sync your notes
+
+103
+00:08:43,480 --> 00:08:49,500
+You are writing something you want to sync you click sync and now you want to view something on your laptop and study
+
+104
+00:08:49,500 --> 00:08:56,160
+You want to view something on your phone and study. So it's great for syncing currently and it has all the features like writing
+
+105
+00:08:57,240 --> 00:08:58,940
+You can select pens and everything
+
+106
+00:09:00,140 --> 00:09:01,320
+calligraphy you can just
+
+107
+00:09:03,140 --> 00:09:04,100
+Write anything
+
+108
+00:09:04,100 --> 00:09:11,880
+So I just increase the flatness so that's why it is looking like this
+
+109
+00:09:11,880 --> 00:09:18,380
+But yeah, you can see the settings whichever settings you like you can adjust those settings and you can choose
+
+110
+00:09:18,380 --> 00:09:22,560
+What you want that line is also there if I want to like do this
+
+111
+00:09:23,240 --> 00:09:30,420
+You can scrabble to remove also many things are there you can try test and figure it out for yourself. Thank you
+
+112
+00:09:30,650 --> 00:09:34,750
+This is Russian you are you would be problem
+
+113
+00:09:35,730 --> 00:09:38,330
+Seeing this video on my GitHub or YouTube
+
+114
+00:09:39,050 --> 00:09:46,030
+TP Rosh GitHub and YouTube. I think Rosh f-tech only so yeah here signing off
